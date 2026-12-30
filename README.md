@@ -48,6 +48,20 @@ key and that file out of the repository. Without them, the release APK comes out
 On arm64 Linux, `tools/setup-android-sdk.sh` sets up the SDK. Run it yourself: it shows
 Google's SDK licence terms for you to accept.
 
+## Releasing
+
+Releases are built and signed on dev-box, where the key lives, and published as GitHub releases:
+
+```sh
+tools/release.sh            # release the version in app/build.gradle.kts
+tools/release.sh 0.1.2      # bump to 0.1.2 first, then release
+```
+
+It stops unless everything is committed and pushed, the version is new, every test passes
+(the live ones too, with Claude, Codex and pi on a throwaway Rex server), and the APK carries the
+release key's signature. Each release lists the APK's SHA-256 and the key's fingerprint. Android
+only installs an update signed with the same key.
+
 ## Project layout
 
 - `core/`: plain Kotlin, no Android. The Rex connection, session state, screen parser, terminal
