@@ -101,7 +101,11 @@ say "Building the release APK"
 ./gradlew -q --console=plain :app:assembleRelease
 apk=app/build/outputs/apk/release/app-release.apk
 "$apksigner" verify "$apk" >/dev/null || fail "the APK's signature doesn't verify."
-signed=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+# Its line reads "Signer #1 certificate SHA-256 digest" or "V2 Signer: certificate SHA-256 digest"; take
+# the first, and stop if the APK has more than one signer.
+digests=$("$apksigner" verify --print-certs "$apk" | grep -oE 'certificate SHA-256 digest: [0-9a-f]{64}' | cut -d' ' -f4 | sort -u)
+[ "$(printf '%s\n' "$digests" | grep -c .)" = 1 ] || fail "the APK has no signer, or more than one: $digests"
+signed=$digests
 [ "$signed" = "$KEY_SHA256" ] || fail "the APK is signed with $signed, not the release key."
 out=$(mktemp -d); asset="$out/rex-watch-$version.apk"; cp "$apk" "$asset"
 sum=$(sha256sum "$asset" | cut -d' ' -f1)
