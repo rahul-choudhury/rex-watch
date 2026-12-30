@@ -1,0 +1,80 @@
+# Rex Watch
+
+An Android app for Rex, the terminal multiplexer that runs coding agents. It's
+made for keeping an eye on Claude Code, Codex and pi sessions from a phone, for example while out
+for a walk, and for stepping in when one of them needs you.
+
+## What it does
+
+- **Sessions at a glance.** Home groups sessions by what they need: an agent waiting for you
+  comes first, with its question, then the ones working, finished and quiet.
+- **Open any agent.** Its terminal is drawn on the phone. You can scroll through its history,
+  type, send keys (Esc, arrows, Ctrl C, Tab…), and paste multi-line prompts.
+- **Manage sessions.** Start a new one in any project with Claude, Codex, pi or a shell. Rename
+  or delete sessions, and switch between the panes of a session.
+- **Alerts on a walk.** An optional foreground service notifies you when an agent needs you, even
+  with the screen off. Turn it on from the home screen.
+
+## How it works
+
+- The app talks straight to your own Rex server, usually over [Tailscale](https://tailscale.com).
+  There is no account, no push service and no third party: nothing leaves your server and phone.
+- The app stores no credentials. Your tailnet is what keeps the server private.
+- **Full-screen agents** (Claude Code, Codex, pi) are drawn by a small terminal emulator in the
+  app, fed by Rex's terminal stream. When the output goes quiet, the app checks its screen against
+  the server's own copy and takes the server's if they differ.
+- **Shells** are read from the server's screen, already laid out.
+- While a terminal is open, the phone sizes it to fit its screen. Leaving gives the size back to
+  your desktop.
+
+## Requirements
+
+- Android 13 or later (`minSdk` 33; `targetSdk` 36).
+- A Rex server the phone can reach over HTTPS, or `http://127.0.0.1` for local testing.
+
+## Building
+
+You need JDK 21 and the Android SDK.
+
+```sh
+./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease      # shrunk, about 5 MB; needs a signing config to install
+```
+
+On arm64 Linux, `tools/setup-android-sdk.sh` sets up the SDK. Run it yourself: it shows
+Google's SDK licence terms for you to accept.
+
+## Project layout
+
+- `core/`: plain Kotlin, no Android. The Rex connection, session state, screen parser, terminal
+  emulator (`Vt.kt`) and live pane.
+- `app/`: the Compose app: home, terminal, new session, settings, alerts.
+- `DESIGN.md`: how the app looks and behaves, and why. Read it before changing the UI.
+- `PRODUCT.md`: who it's for and what it must do.
+
+## Tests
+
+```sh
+./gradlew :core:test                    # parser and emulator; live tests skip without a server
+./gradlew :app:recordRoborazziDebug     # renders every screen to app/build/shots/
+```
+
+The live tests need a throwaway Rex server, never one with real sessions on it:
+
+```sh
+T=$(mktemp -d); : > $T/init.lua      # an empty config, so your own isn't loaded
+env -u REX_SERVER -u REX_BLOCK rex server run --listen unix://$T/s.sock \
+  --extra-listen http://127.0.0.1:7391 --allow-anonymous --state-dir $T/state \
+  --config $T/init.lua --restore=false &
+REX_TEST_URL=http://127.0.0.1:7391 ./gradlew :core:test
+kill %1      # stop it when done: anyone on the machine can use that port
+```
+
+`AgentScrollTest` checks the emulator against real agents, and `FilmTest` films the terminal
+scrolling. Their headers say how to run them.
+
+## Licences
+
+- Google Sans Flex and Google Sans Code are under the SIL Open Font License, in
+  `licences/OFL-google-sans.txt`, and shown on the app's About screen.
+- The app's own code has no licence yet.
