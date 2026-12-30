@@ -77,6 +77,11 @@ Offline shows a row naming the server, with Retry, and suggests checking Tailsca
   `ScreenParser.palette`. The program's colours show as the program meant them.
 - Text is drawn on an exact cell grid at 12.5 sp, line height 1.32, and pinch zooms from 8 to 22 sp.
 - Glyphs the font lacks are centred in their cells.
+- **Sharing the size with the desktop:** a terminal has one size, set by whichever client owns it.
+  The phone takes it when a pane opens and gives it back on leaving. When the desktop takes it
+  back, the phone doesn't fight: it shrinks the wider screen to fit its width on an exact grid,
+  and shows "Sized for another screen" with **Fit to phone** above the terminal. Never take the
+  size back unasked: the two would snatch it back and forth.
 
 **New session (`ui/NewSession.kt`).** A connected toggle-button row (Claude, Codex, pi, Shell),
 a search field, then a segmented list of projects. While a session starts, a wavy linear progress

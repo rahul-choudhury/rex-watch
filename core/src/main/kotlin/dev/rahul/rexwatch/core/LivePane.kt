@@ -39,6 +39,9 @@ import java.util.Base64
  */
 class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) {
     private val _screen = MutableStateFlow(Screen.Empty)
+    private val _columns = MutableStateFlow<Int?>(null)
+    /** The terminal's width in columns, as the server has it. */
+    val columns: StateFlow<Int?> = _columns
     val screen: StateFlow<Screen> = _screen
 
     private val dirty = Channel<Unit>(Channel.CONFLATED)
@@ -73,7 +76,41 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
         if (o.str("type") == "resize") {
             val c = o.int("cols") ?: return; val r = o.int("rows") ?: return
             t.resize(c, r)
+            // Its owner field names who set this size, which can be a client that has since lost the
+            // terminal; who owns it now comes from the claim and from block_owner_changed instead.
+            _columns.value = c
         }
+    }
+
+    // Who the terminal's size follows. The phone takes it on opening; after another client takes it
+    // back, the phone leaves it there, even across reconnects, until asked with [fitHere].
+    @Volatile private var wantOwner = true
+    private val _owner = MutableStateFlow<String?>(null)
+    private val _sizedElsewhere = MutableStateFlow(false)
+
+    /** True while another client, such as the desktop, sets this terminal's size. */
+    val sizedElsewhere: StateFlow<Boolean> = _sizedElsewhere
+
+    private fun owned(by: String?) {
+        _owner.value = by
+        val me = rex.connection.clientId
+        _sizedElsewhere.value = by != null && me != null && by != me
+        if (_sizedElsewhere.value) wantOwner = false else if (by != null && by == me) wantOwner = true
+    }
+
+    /** Takes the terminal's size back for this phone, after another client took it. */
+    suspend fun fitHere() {
+        wantOwner = true
+        claim()
+        size.value?.let { s -> rex.terminal(sessionId, paneId, "resize", buildJsonObject { put("columns", s.first); put("rows", s.second) }) }
+        dirty.trySend(Unit)
+    }
+
+    private suspend fun claim() {
+        val r = rex.connection.call("session.own_block", buildJsonObject {
+            put("session_id", sessionId); putJsonArray("block_ids") { add(paneId) }; put("mode", "take")
+        })
+        owned((r["blocks"] as? JsonArray)?.firstOrNull()?.let { it as? kotlinx.serialization.json.JsonObject }?.str("owner"))
     }
 
     /** The size that fits this phone. Taken while the pane is open, and handed back after. */
@@ -102,7 +139,8 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
 
     private suspend fun follow() = coroutineScope {
         rex.connection.call("session.attach", ids(false))
-        rex.connection.call("session.own_block", ids(true))
+        val owners = launch { rex.owners.collect { if (it.paneId == paneId) owned(it.owner) } }
+        if (wantOwner) claim() else readOwner()
         synchronized(lock) { vt = newVt(); trusted = false; live = false; checked = -1 }
         val gone = CompletableDeferred<String>()
         val resize = launch { size.collect { s -> if (s != null) { rex.terminal(sessionId, paneId, "resize", buildJsonObject { put("columns", s.first); put("rows", s.second) }); dirty.trySend(Unit) } } }
@@ -145,7 +183,7 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
             val reason = gone.await()
             if (reason == "block closed") throw RexException("not_found", "This terminal has closed")
         } finally {
-            resize.cancel(); reader.cancel(); wheel.cancel(); painter.cancel(); checker.cancel(); socket.cancel()
+            owners.cancel(); resize.cancel(); reader.cancel(); wheel.cancel(); painter.cancel(); checker.cancel(); socket.cancel()
         }
     }
 
@@ -172,6 +210,12 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
             checked = count
         }
         frames.trySend(Unit); dirty.trySend(Unit)
+    }
+
+    /** Who owns the terminal now, without claiming it. */
+    private suspend fun readOwner() {
+        val r = rex.terminal(sessionId, paneId, "size")
+        owned(r.str("owner") ?: r.obj("size")?.str("owner"))
     }
 
     private fun ids(withBlock: Boolean) = buildJsonObject {

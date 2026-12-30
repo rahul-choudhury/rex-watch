@@ -60,6 +60,8 @@ class RexConnection(
 
     @Volatile private var socket: WebSocket? = null
     @Volatile private var reconnectToken: String? = null
+    /** This client's ID, from the latest welcome. It stays the same across reconnects of one client. */
+    @Volatile var clientId: String? = null; private set
     private var loop: Job? = null
 
     /** Opens the connection. [onReady] runs after every (re)connect, before the state is Online. */
@@ -143,6 +145,7 @@ class RexConnection(
                 when (msg.str("type")) {
                     "welcome" -> {
                         reconnectToken = msg.obj("client")?.str("reconnect_token")
+                        clientId = msg.obj("client")?.str("id") ?: clientId
                         opened.complete(Unit)
                     }
                     "response" -> {

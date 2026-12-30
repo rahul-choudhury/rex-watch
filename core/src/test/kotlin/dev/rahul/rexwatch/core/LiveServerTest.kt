@@ -2,6 +2,10 @@ package dev.rahul.rexwatch.core
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
@@ -83,6 +87,37 @@ class LiveServerTest {
         withTimeout(10.seconds) { live.screen.first { it.top() == "row 1" } }
         live.type("q")
         withTimeout(10.seconds) { live.screen.first { !it.wheelScrolls } }
+        job.cancelAndJoin(); rex.delete(pane.sessionId)
+    }
+
+    @Test fun anotherClientTakingTheSizeIsFollowedNotFought() = live { rex ->
+        val pane = rex.create("owners", Launch("/tmp"))
+        val live = LivePane(rex, pane.sessionId, pane.id); live.fit(46, 30)
+        val job = launch { live.run() }
+        withTimeout(10.seconds) { live.columns.first { it == 46 } }
+        assertFalse(live.sizedElsewhere.value, "the phone took the size on opening")
+
+        // A second client, standing in for the desktop, takes the terminal and sizes it for itself.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val desk = Rex(RexConnection(url, scope), scope)
+        try {
+            desk.start()
+            withTimeout(30.seconds) { desk.link.first { it is LinkState.Online } }
+            desk.connection.call("session.attach", buildJsonObject { put("session_id", pane.sessionId) })
+            desk.connection.call("session.own_block", buildJsonObject {
+                put("session_id", pane.sessionId); putJsonArray("block_ids") { add(pane.id) }; put("mode", "take")
+            })
+            desk.terminal(pane.sessionId, pane.id, "resize", buildJsonObject { put("columns", 200); put("rows", 50) })
+            withTimeout(10.seconds) { live.sizedElsewhere.first { it } }
+            withTimeout(10.seconds) { live.columns.first { it == 200 } }
+            // Left alone, the phone doesn't take it back.
+            delay(1_500)
+            assertEquals(200, live.columns.value, "the phone must not fight the desktop for the size")
+
+            live.fitHere()
+            withTimeout(10.seconds) { live.sizedElsewhere.first { !it } }
+            withTimeout(10.seconds) { live.columns.first { it == 46 } }
+        } finally { desk.connection.stop(); scope.cancel() }
         job.cancelAndJoin(); rex.delete(pane.sessionId)
     }
 

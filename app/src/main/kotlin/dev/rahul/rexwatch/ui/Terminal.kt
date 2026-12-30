@@ -3,6 +3,10 @@
 package dev.rahul.rexwatch.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import kotlinx.coroutines.delay
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -99,6 +103,8 @@ private val KEYS = listOf(
 fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Unit, onPane: (String) -> Unit) {
     val pane = remember(paneId) { LivePane(rex, sessionId, paneId) }
     val current by pane.screen.collectAsStateWithLifecycle()
+    val elsewhere by pane.sizedElsewhere.collectAsStateWithLifecycle()
+    val serverColumns by pane.columns.collectAsStateWithLifecycle()
     // The last screen each pane showed: the one leaving keeps its text as it slides away, and a pane
     // opened again shows where it was until its own screen arrives.
     val seen = remember(sessionId) { mutableStateMapOf<String, Screen>() }
@@ -125,6 +131,7 @@ fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Un
 
     TerminalContent(
         session = session, paneId = paneId, screen = screen, link = link, closed = closed, snack = snack, seen = seen,
+        sizedElsewhere = if (elsewhere) serverColumns else null, onFitHere = { attempt { pane.fitHere() } },
         draft = draft, onDraft = { draft = it },
         onSend = { val text = draft; attempt { pane.submit(text); draft = "" } },
         onKey = { attempt { pane.press(it) } },
@@ -157,6 +164,9 @@ fun TerminalContent(
     onRename: () -> Unit = {},
     onCopy: () -> Unit = {},
     seen: Map<String, Screen> = emptyMap(),
+    /** The terminal's width when another client, such as the desktop, sets its size; null when this phone does. */
+    sizedElsewhere: Int? = null,
+    onFitHere: () -> Unit = {},
 ) {
     val here = session?.panes?.firstOrNull { it.id == paneId }
     val online = link is LinkState.Online
@@ -200,6 +210,13 @@ fun TerminalContent(
             ) {
                 panes.forEach { p -> Tab(p.id == paneId, { onPane(p.id) }, text = { Text(p.agent, maxLines = 1) }) }
             }
+            // Another client took the size: say so, and offer it back, rather than take it back unasked.
+            // A moment's grace, because opening a pane briefly shows the size it had before.
+            var showElsewhere by remember { mutableStateOf(false) }
+            LaunchedEffect(sizedElsewhere != null) { if (sizedElsewhere == null) showElsewhere = false else { delay(600); showElsewhere = true } }
+            AnimatedVisibility(showElsewhere && live, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                SizedElsewhere(onFitHere)
+            }
             // The text size is the screen's, not each pane's: a pinch carries across tabs.
             var textSize by rememberSaveable { mutableFloatStateOf(12.5f) }
             val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
@@ -215,8 +232,21 @@ fun TerminalContent(
                     // Only the pane on show sizes or scrolls the terminal.
                     if (id == paneId) onFit else { _, _ -> }, if (id == paneId) onWheel else { _ -> },
                     Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(20.dp)),
+                    wider = if (id == paneId) sizedElsewhere else null,
                 )
             }
+        }
+    }
+}
+
+/** A quiet line above the terminal while another screen sets its size, with the way back. */
+@Composable
+private fun SizedElsewhere(onFitHere: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp).fillMaxWidth(), RoundedCornerShape(20.dp), c.secondaryContainer, c.onSecondaryContainer) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Sized for another screen", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onFitHere) { Text("Fit to phone") }
         }
     }
 }
@@ -259,7 +289,10 @@ private fun Composer(here: Pane?, draft: String, live: Boolean, onDraft: (String
 }
 
 @Composable
-private fun ScreenView(screen: Screen, size: Float, onSize: (Float) -> Unit, onFit: (Int, Int) -> Unit, onWheel: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun ScreenView(
+    screen: Screen, size: Float, onSize: (Float) -> Unit, onFit: (Int, Int) -> Unit, onWheel: (Int) -> Unit,
+    modifier: Modifier = Modifier, wider: Int? = null,
+) {
     val style = TextStyle(color = Ink, fontFamily = GoogleSansCode, fontSize = size.sp, lineHeight = (size * 1.32f).sp)
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val cell = remember(style) { measurer.measure("M".repeat(20), style).size.let { Size(it.width / 20f, it.height.toFloat()) } }
@@ -283,12 +316,18 @@ private fun ScreenView(screen: Screen, size: Float, onSize: (Float) -> Unit, onF
         val rows = ((constraints.maxHeight - with(density) { 24.dp.toPx() }) / cell.height).toInt()
         LaunchedEffect(columns, rows) { if (rows > tallest) tallest = rows; onFit(columns, tallest) }
 
+        // Sized for a wider screen elsewhere: shrink it to fit the width on an exact grid rather than
+        // let it run off the edge. What this phone asks for (above) still comes from the normal size.
+        val shrink = wider?.takeIf { it > columns }?.let { columns.toFloat() / it } ?: 1f
+        val drawStyle = remember(style, shrink) { if (shrink == 1f) style else style.copy(fontSize = (size * shrink).sp, lineHeight = (size * shrink * 1.32f).sp) }
+        val drawCell = if (shrink == 1f) cell else Size((constraints.maxWidth - inset) / wider!!, cell.height * shrink)
+
         LaunchedEffect(list) {
             snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving, more) -> if (moving) follow = !more else if (!more) follow = true }
         }
         LaunchedEffect(screen, follow, constraints.maxHeight) { if (follow && screen.lines.isNotEmpty()) list.scrollToItem(screen.lines.lastIndex, Int.MAX_VALUE / 2) }
 
-        val lineHeight = with(density) { cell.height.toDp() }
+        val lineHeight = with(density) { drawCell.height.toDp() }
         LazyColumn(
             Modifier.fillMaxSize().semantics { contentDescription = screen.lines.indices.joinToString("\n") { screen.lineText(it) }.trimEnd() },
             list, contentPadding = PaddingValues(12.dp, 12.dp), userScrollEnabled = !wheel,
@@ -296,7 +335,7 @@ private fun ScreenView(screen: Screen, size: Float, onSize: (Float) -> Unit, onF
             items(screen.lines.size) { i ->
                 val cursor = if (i == screen.cursorLine) screen.cursorColumn else null
                 val line = screen.lines[i]
-                val runs = remember(line, cursor, style) { layOut(line, cursor, style, cell, measurer, covered) }
+                val runs = remember(line, cursor, drawStyle, drawCell) { layOut(line, cursor, drawStyle, drawCell, measurer, covered) }
                 Canvas(Modifier.fillMaxWidth().height(lineHeight)) { runs.forEach { it.draw(this) } }
             }
         }

@@ -30,6 +30,9 @@ data class Alert(val sessionId: String, val sessionLabel: String, val paneId: St
 /** What to run in a new terminal. An empty command is a plain shell. */
 data class Launch(val directory: String?, val command: String = "")
 
+/** A pane's new owner, the client whose screen size it follows; null when no client owns it. */
+data class OwnerChange(val paneId: String, val owner: String?)
+
 /** Every session on one server, kept current from its events, and what can be done to them. */
 class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
     private val _sessions = MutableStateFlow<List<Session>?>(null)
@@ -39,6 +42,10 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
 
     private val _alerts = MutableSharedFlow<Alert>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val alerts: SharedFlow<Alert> = _alerts
+
+    private val _owners = MutableSharedFlow<OwnerChange>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Panes changing hands between clients, such as the desktop taking one back. */
+    val owners: SharedFlow<OwnerChange> = _owners
 
     private var collecting = false
 
@@ -104,6 +111,7 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
             "session_moved" -> try { reorder() } catch (_: IOException) {}
             "session_view_changed", "session_label_changed" -> refresh(e.sessionId ?: return)
             "block_event" -> onPaneEvent(e)
+            "block_owner_changed" -> e.payload.str("block_id")?.let { _owners.tryEmit(OwnerChange(it, e.payload.str("owner"))) }
         }
     }
 
