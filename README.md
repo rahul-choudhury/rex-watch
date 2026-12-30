@@ -75,6 +75,7 @@ scrolling. Their headers say how to run them.
 
 ## Licences
 
+- The app's code is under the MIT License, in `LICENSE`.
 - Google Sans Flex and Google Sans Code are under the SIL Open Font License, in
-  `licences/OFL-google-sans.txt`, and shown on the app's About screen.
-- The app's own code has no licence yet.
+  `licences/OFL-google-sans.txt`, and shown on the app's About screen. The MIT License doesn't
+  cover them.
