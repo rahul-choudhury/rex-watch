@@ -1,6 +1,6 @@
 # Rex Watch
 
-Android client for Rex (`app/` Compose UI, `core/` plain Kotlin). What it's for: `PRODUCT.md`. How it looks: `DESIGN.md`.
+Android client for Rex (`app/` Compose UI, `core/` plain Kotlin). What it's for and how it looks: `DESIGN.md`.
 
 ## Working on it
 - **Before any UI or UX change, read `DESIGN.md` and follow it.** Update it in the same change when a design choice changes.

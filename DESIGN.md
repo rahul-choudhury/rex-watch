@@ -3,22 +3,39 @@
 How Rex Watch looks and behaves, and why. Read this before changing any screen. It records what
 ships in the code today; when the code and this file disagree, fix one of them in the same change.
 
-## The direction
+## What it's for
 
-**Rex Watch is a Pixel app.** Stock Material 3 Expressive, made to the standard of Google's own
-Pixel apps (Clock, Phone, Messages, Settings). Rahul chose this on 30 Dec 2026 over more themed
-directions. With the content taken away, it should be recognisable as native Android.
+Keeping agent sessions moving while away from the desk, mostly on a walk: one-handed, outdoors,
+in short glances, often with the screen off in between. Two jobs, both first-class:
 
-It is used one-handed, outdoors, in short glances, mostly to see whether an agent needs Rahul and
-to answer it. A glance must meet the state of the agents, nothing else.
+- **Glance and unblock:** see what's working, finished, failed or waiting; approve, answer, reply.
+- **Real back-and-forth:** open an agent's terminal and write a proper prompt.
 
-**Ruled out by Rahul:**
+Rules that follow from that:
+
+1. **What needs you comes first.** Blocked and failed agents outrank everything.
+2. **Readable outdoors, reachable with a thumb,** useful in a few seconds.
+3. **Leave the desk as it was.** Never leave the desktop's sessions resized, owned or changed by
+   accident; deletes can be undone.
+4. **Private by construction.** Only your own server over your tailnet; no third parties, no
+   stored credentials.
+5. **Typing is real work,** not just tapping approve.
+
+Rex's terms, used throughout: a **session** holds **tabs**, a tab holds **panes**, and an agent
+runs in a pane.
+
+## The look
+
+Stock Material 3 Expressive, to the standard of Google's own Pixel apps (Clock, Phone, Messages,
+Settings). With the content taken away, it should look like native Android.
+
+Not:
 - Hacker or terminal styling: no green-on-black, no monospace outside the terminal, no scanlines.
 - Dense or fiddly layouts: nothing that needs precise taps or close reading.
 - Cute or playful touches: no mascots, jokes, confetti or bouncy novelty.
 
-**So:** use Material's own components the way Google's apps do. Reach for a stock component
-before drawing one. If a screen needs something Material lacks, make it look like Material made it.
+Use Material's own components the way Google's apps do. Reach for a stock component before drawing
+one. If a screen needs something Material lacks, make it look like Material made it.
 
 ## Colour
 

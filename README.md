@@ -67,8 +67,7 @@ only installs an update signed with the same key.
 - `core/`: plain Kotlin, no Android. The Rex connection, session state, screen parser, terminal
   emulator (`Vt.kt`) and live pane.
 - `app/`: the Compose app: home, terminal, new session, settings, alerts.
-- `DESIGN.md`: how the app looks and behaves, and why. Read it before changing the UI.
-- `PRODUCT.md`: who it's for and what it must do.
+- `DESIGN.md`: what the app is for, how it looks and behaves, and why. Read it before changing the UI.
 
 ## Tests
 
