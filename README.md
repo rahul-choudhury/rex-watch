@@ -38,8 +38,12 @@ You need JDK 21 and the Android SDK.
 
 ```sh
 ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:assembleRelease      # shrunk, about 5 MB; needs a signing config to install
+./gradlew :app:assembleRelease      # shrunk, about 3 MB
 ```
+
+Release builds are signed when `~/.config/rex-watch/signing.properties` exists (or the file named
+by `REX_WATCH_SIGNING`), with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Keep the
+key and that file out of the repository. Without them, the release APK comes out unsigned.
 
 On arm64 Linux, `tools/setup-android-sdk.sh` sets up the SDK. Run it yourself: it shows
 Google's SDK licence terms for you to accept.
