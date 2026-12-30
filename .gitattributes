@@ -1,0 +1,4 @@
+# The Gradle wrapper isn't the app's own code: keep it out of GitHub's language count.
+gradlew linguist-vendored
+gradlew.bat linguist-vendored
+gradle/wrapper/** linguist-vendored

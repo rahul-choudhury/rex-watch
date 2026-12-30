@@ -1,0 +1,120 @@
+# Rex Watch design
+
+How Rex Watch looks and behaves, and why. Read this before changing any screen. It records what
+ships in the code today; when the code and this file disagree, fix one of them in the same change.
+
+## The direction
+
+**Rex Watch is a Pixel app.** Stock Material 3 Expressive, made to the standard of Google's own
+Pixel apps (Clock, Phone, Messages, Settings). Rahul chose this on 30 Dec 2026 over more themed
+directions. With the content taken away, it should be recognisable as native Android.
+
+It is used one-handed, outdoors, in short glances, mostly to see whether an agent needs Rahul and
+to answer it. A glance must meet the state of the agents, nothing else.
+
+**Ruled out by Rahul:**
+- Hacker or terminal styling: no green-on-black, no monospace outside the terminal, no scanlines.
+- Dense or fiddly layouts: nothing that needs precise taps or close reading.
+- Cute or playful touches: no mascots, jokes, confetti or bouncy novelty.
+
+**So:** use Material's own components the way Google's apps do. Reach for a stock component
+before drawing one. If a screen needs something Material lacks, make it look like Material made it.
+
+## Colour
+
+- **Dynamic colour** from the wallpaper on Android 12 and later (`RexTheme`, `ui/Theme.kt`).
+- **Fallback** where the wallpaper gives none (and in screenshots): a calm blue-green scheme,
+  `LightFallback` and `DarkFallback`, laid out on Material's tone steps. Primary `#316A6E` light,
+  `#A0CFD3` dark; tertiary is a warm peach-brown.
+- Use colour **roles**, never raw colours, everywhere outside the terminal.
+- Depth comes from tonal surface containers (`surfaceContainer` and its steps), not shadows.
+- **State colours:** needs you = tertiary; failed = error; working = primary; finished =
+  primary container; idle = outline.
+
+## Type
+
+- **Google Sans Flex** (OFL, the face of Pixel's apps) for all text, through the Material 3
+  type scale, including its Emphasized styles. One variable file, `res/font/google_sans_flex.ttf`.
+- **Google Sans Code** for the terminal only, because it shows real code laid out in cells.
+- Both licences are in `licences/` and on the About screen. Keep them there if fonts change.
+- Use the type scale's roles (`titleMediumEmphasized`, `bodyMedium`, …), never ad hoc sizes.
+
+## Shape
+
+- Material Expressive shapes. Lists are **segmented groups** (`SegmentedListItem` with
+  `ListItemDefaults.segmentedShapes`): large outer corners, small inner ones, a small gap between rows.
+- Status badges use `MaterialShapes` polygons, so state never rests on colour alone (below).
+- The terminal sits in a 20 dp rounded panel with 8 dp side margins. The message field is fully
+  rounded (28 dp).
+
+## State marks
+
+`StatusMark` in `ui/Status.kt`: shape and colour together.
+
+| State | Mark |
+| --- | --- |
+| Working | Material `LoadingIndicator` in primary |
+| Needs you | 9-sided cookie in tertiary, hand icon |
+| Failed | Square in error, cross icon |
+| Finished | Circle in primary container, tick icon |
+| Idle | Small outline dot |
+
+## Screens
+
+**Home (`ui/Home.kt`).** A `LargeFlexibleTopAppBar` "Sessions", with the server and link state
+as subtitle, and Settings. Groups in order: Needs you, then the alerts switch, then Working,
+Finished, Quiet. Group headers are `titleSmallEmphasized` in primary. Each session row shows its
+state mark, its name, one plain sentence about its lead agent ("Claude needs your approval"),
+what the agent said, and how long ago ("4 min"). An extended FAB "New session" sits bottom-right.
+Offline shows a row naming the server, with Retry, and suggests checking Tailscale.
+
+**Terminal (`ui/Terminal.kt`).**
+- A plain top bar with the session name, and the state in words underneath.
+- Tabs (`PrimaryScrollableTabRow`) when a session has more than one pane.
+- The terminal panel, then a row of key buttons (48 dp, filled tonal), then the message field
+  and the send button.
+- The terminal is always dark: `Paper #111416`, `Ink #E1E3E3`, with its own 16-colour palette in
+  `ScreenParser.palette`. The program's colours show as the program meant them.
+- Text is drawn on an exact cell grid at 12.5 sp, line height 1.32, and pinch zooms from 8 to 22 sp.
+- Glyphs the font lacks are centred in their cells.
+
+**New session (`ui/NewSession.kt`).** A connected toggle-button row (Claude, Codex, pi, Shell),
+a search field, then a segmented list of projects. While a session starts, a wavy linear progress
+indicator shows. The screen stays at full colour, without disabled greying.
+
+**Settings (`ui/SettingsScreen.kt`).** `LargeFlexibleTopAppBar`, then sections Server, New
+sessions and About, with edits in dialogs. First run is a single "Connect to Rex" screen.
+
+## Motion
+
+- `MotionScheme.expressive()`. Use its specs (`defaultSpatialSpec`, `defaultEffectsSpec`)
+  rather than hand-written durations.
+- **Moving between screens:** slide by a fifth of the width plus fade. Forward goes left, back
+  goes right (`ui/RexWatch.kt`).
+- Predictive back shrinks the screen slightly as you pull.
+- **Switching tabs:** only the terminal moves, towards the side of the tab picked. The bars stay
+  still. The pane leaving keeps its text as it goes.
+- **Scrolling a full-screen agent:** whole lines, from the agent's own redraw. Never fake
+  motion ahead of the program: an earlier optimistic slide left blank bands and was removed.
+
+## Words
+
+- Plain sentences about the agent, in the user's terms: "Codex hit an error", "Claude has a
+  question". Not Rex's internal states.
+- Agent names as people say them: Claude, Codex, pi, Shell (`agentName`).
+- Errors say what happened and what to do: "Can't reach dev-box-rex. Check that Tailscale is on."
+- Destructive actions confirm, and say what is lost and whether it can be undone.
+
+## Icon
+
+Adaptive launcher icon: a terminal window on `#1D4E52`, with a peach dot inside the safe zone,
+plus a monochrome layer for themed icons. Checked by `IconShot`.
+
+## Checking a change
+
+- Screens are rendered on dev-box with Roborazzi: `./gradlew :app:recordRoborazziDebug`, images
+  in `app/build/shots/`. Look at them, light and dark, before calling a screen done.
+- Motion is checked from filmed frames: `TabSwitchFilm`, and `FilmTest` against the live test
+  server (see its header). Look at the frames.
+- Bar: would this look at home in Pixel's own apps? Is it readable outdoors at a glance, with one
+  hand? Is anything there that the job doesn't need?

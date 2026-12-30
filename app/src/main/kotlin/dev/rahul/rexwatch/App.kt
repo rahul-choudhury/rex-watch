@@ -1,0 +1,87 @@
+package dev.rahul.rexwatch
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import dev.rahul.rexwatch.core.Rex
+import dev.rahul.rexwatch.core.RexConnection
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+class Settings(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    var server: String
+        get() = prefs.getString("server", "").orEmpty()
+        set(v) = prefs.edit().putString("server", v).apply()
+    var roots: List<String>
+        get() = prefs.getString("roots", "~/code/work\n~/code/personal").orEmpty().lines().filter { it.isNotBlank() }
+        set(v) = prefs.edit().putString("roots", v.joinToString("\n")).apply()
+    var agent: String
+        get() = prefs.getString("agent", "claude").orEmpty()
+        set(v) = prefs.edit().putString("agent", v).apply()
+
+    companion object {
+        /** `dev-box-rex.example.ts.net` is enough; plain HTTP has to be asked for. */
+        fun normalise(raw: String): String = raw.trim().trimEnd('/').let { if (it.isEmpty() || "://" in it) it else "https://$it" }
+    }
+}
+
+/** Owns the one connection. It is open while the app is on screen, or while Watch is on. */
+class App : Application() {
+    private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    lateinit var settings: Settings private set
+
+    private val _rex = MutableStateFlow<Rex?>(null)
+    val rex: StateFlow<Rex?> = _rex
+    val watching = MutableStateFlow(false)
+    /** The pane a tapped notification asks for. */
+    val openPane = MutableStateFlow<Pair<String, String>?>(null)
+
+    private var rexScope: CoroutineScope? = null
+    private var visible = false
+    private var closing: Job? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        settings = Settings(this)
+        connectTo(settings.server)
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) { visible = true; update() }
+            override fun onStop(owner: LifecycleOwner) { visible = false; update() }
+        })
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { _rex.value?.connection?.retryNow() }
+        })
+    }
+
+    fun connectTo(server: String) {
+        settings.server = server
+        rexScope?.let { _rex.value?.stop(); it.cancel() }
+        _rex.value = null
+        if (server.isBlank()) return
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { rexScope = it }
+        _rex.value = Rex(RexConnection(server, scope), scope)
+        update()
+    }
+
+    fun setWatching(on: Boolean) { watching.value = on; update() }
+
+    private fun update() {
+        closing?.cancel()
+        val rex = _rex.value ?: return
+        if (visible || watching.value) { rex.start(); rex.connection.retryNow() }
+        // A glance at another app should not cost a reconnect.
+        else closing = main.launch { delay(30_000); rex.stop() }
+    }
+}

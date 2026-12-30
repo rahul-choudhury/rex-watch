@@ -1,0 +1,441 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
+package dev.rahul.rexwatch.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.splineBasedDecay
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.drawText
+import androidx.core.content.res.ResourcesCompat
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import dev.rahul.rexwatch.R
+import dev.rahul.rexwatch.core.*
+import kotlinx.coroutines.launch
+import java.io.IOException
+
+// Agents choose their colours for a dark terminal, so it stays dark in either theme.
+private val Paper = Color(0xFF111416)
+private val Ink = Color(0xFFE1E3E3)
+
+/** The keys a phone keyboard lacks, in the order agents ask for them. Text only where no icon says it. */
+private sealed class KeyCap(val key: Key, val label: String) {
+    class Glyph(key: Key, label: String, val icon: Int) : KeyCap(key, label)
+    class Word(key: Key, label: String, val word: String) : KeyCap(key, label)
+}
+
+private val KEYS = listOf(
+    KeyCap.Word(Key.Escape, "Escape", "Esc"),
+    KeyCap.Glyph(Key.Up, "Up", R.drawable.ic_key_up),
+    KeyCap.Glyph(Key.Down, "Down", R.drawable.ic_key_down),
+    KeyCap.Glyph(Key.Enter, "Return", R.drawable.ic_key_enter),
+    KeyCap.Word(Key.Interrupt, "Control C, interrupt", "Ctrl C"),
+    KeyCap.Glyph(Key.Tab, "Tab", R.drawable.ic_key_tab),
+    KeyCap.Glyph(Key.ShiftTab, "Shift Tab", R.drawable.ic_key_shift_tab),
+    KeyCap.Glyph(Key.Left, "Left", R.drawable.ic_key_left),
+    KeyCap.Glyph(Key.Right, "Right", R.drawable.ic_key_right),
+    KeyCap.Glyph(Key.Backspace, "Backspace", R.drawable.ic_key_backspace),
+)
+
+@Composable
+fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Unit, onPane: (String) -> Unit) {
+    val pane = remember(paneId) { LivePane(rex, sessionId, paneId) }
+    val current by pane.screen.collectAsStateWithLifecycle()
+    // The last screen each pane showed: the one leaving keeps its text as it slides away, and a pane
+    // opened again shows where it was until its own screen arrives.
+    val seen = remember(sessionId) { mutableStateMapOf<String, Screen>() }
+    LaunchedEffect(current) { if (current !== Screen.Empty) seen[paneId] = current }
+    val screen = if (current === Screen.Empty) seen[paneId] ?: current else current
+    val sessions by rex.sessions.collectAsStateWithLifecycle()
+    val link by rex.link.collectAsStateWithLifecycle()
+    val session = sessions?.firstOrNull { it.id == sessionId }
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    var draft by rememberSaveable(paneId) { mutableStateOf("") }
+    var closed by remember(paneId) { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
+
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(pane, owner) {
+        // Only while on screen: leaving hands the terminal back to the desktop's size.
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) { try { pane.run() } catch (_: RexException) { closed = true } }
+    }
+    fun attempt(block: suspend () -> Unit) = scope.launch {
+        try { block() } catch (e: IOException) { snack.showSnackbar("Not sent. ${e.message ?: "Check the connection and try again."}") }
+    }
+
+    TerminalContent(
+        session = session, paneId = paneId, screen = screen, link = link, closed = closed, snack = snack, seen = seen,
+        draft = draft, onDraft = { draft = it },
+        onSend = { val text = draft; attempt { pane.submit(text); draft = "" } },
+        onKey = { attempt { pane.press(it) } },
+        onFit = pane::fit, onWheel = pane::wheel, onBack = onBack, onPane = onPane, onRename = { renaming = true },
+        onCopy = {
+            val text = screen.lines.indices.joinToString("\n") { screen.lineText(it).trimEnd() }.trim('\n')
+            clipboard.setPrimaryClip(ClipData.newPlainText("Terminal", text))
+            // Android 13+ confirms a copy itself; a snackbar would say it twice.
+        },
+    )
+    if (renaming && session != null) RenameDialog(session, onDismiss = { renaming = false }) { name -> renaming = false; attempt { rex.rename(session.id, name) } }
+}
+
+@Composable
+fun TerminalContent(
+    session: Session?,
+    paneId: String,
+    screen: Screen,
+    link: LinkState,
+    closed: Boolean,
+    draft: String,
+    snack: SnackbarHostState = remember { SnackbarHostState() },
+    onDraft: (String) -> Unit = {},
+    onSend: () -> Unit = {},
+    onKey: (Key) -> Unit = {},
+    onFit: (Int, Int) -> Unit = { _, _ -> },
+    onWheel: (Int) -> Unit = {},
+    onBack: () -> Unit = {},
+    onPane: (String) -> Unit = {},
+    onRename: () -> Unit = {},
+    onCopy: () -> Unit = {},
+    seen: Map<String, Screen> = emptyMap(),
+) {
+    val here = session?.panes?.firstOrNull { it.id == paneId }
+    val online = link is LinkState.Online
+    val live = !closed && online
+    var menu by remember { mutableStateOf(false) }
+    val c = MaterialTheme.colorScheme
+    Scaffold(
+        containerColor = c.surfaceContainer,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(session?.label ?: "Terminal", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            when { closed -> "This terminal has closed"; link is LinkState.Offline -> "Offline, reconnecting"; !online -> "Connecting…"; else -> here?.let(::headline).orEmpty() },
+                            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant,
+                        )
+                    }
+                },
+                navigationIcon = { IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "Back") } },
+                actions = {
+                    if (here != null && here.activity != Activity.Idle) Box(Modifier.padding(end = 4.dp)) { StatusMark(here.activity, 28.dp) }
+                    Box {
+                        IconButton({ menu = true }) { Icon(painterResource(R.drawable.ic_more), "More options") }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Copy text") }, { menu = false; onCopy() }, leadingIcon = { Icon(painterResource(R.drawable.ic_copy), null) })
+                            DropdownMenuItem({ Text("Rename session") }, { menu = false; onRename() }, leadingIcon = { Icon(painterResource(R.drawable.ic_edit), null) })
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surfaceContainer),
+            )
+        },
+        snackbarHost = { SnackbarHost(snack) },
+        bottomBar = { Composer(here, draft, live, onDraft, onSend, onKey) },
+    ) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            val panes = session?.panes.orEmpty()
+            if (panes.size > 1) PrimaryScrollableTabRow(
+                panes.indexOfFirst { it.id == paneId }.coerceAtLeast(0), edgePadding = 16.dp, containerColor = c.surfaceContainer,
+            ) {
+                panes.forEach { p -> Tab(p.id == paneId, { onPane(p.id) }, text = { Text(p.agent, maxLines = 1) }) }
+            }
+            // The text size is the screen's, not each pane's: a pinch carries across tabs.
+            var textSize by rememberSaveable { mutableFloatStateOf(12.5f) }
+            val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+            val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            // Only the terminal moves when switching tabs, towards the side of the tab picked; the bars stay put.
+            AnimatedContent(paneId, label = "pane", transitionSpec = {
+                val from = panes.indexOfFirst { it.id == initialState }; val to = panes.indexOfFirst { it.id == targetState }
+                val way = if (to >= from) 1 else -1
+                (slideInHorizontally(slide) { way * it / 5 } + fadeIn(fade)) togetherWith (slideOutHorizontally(slide) { -way * it / 5 } + fadeOut(fade))
+            }) { id ->
+                ScreenView(
+                    if (id == paneId) screen else seen[id] ?: Screen.Empty, textSize, { textSize = it },
+                    // Only the pane on show sizes or scrolls the terminal.
+                    if (id == paneId) onFit else { _, _ -> }, if (id == paneId) onWheel else { _ -> },
+                    Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(20.dp)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Composer(here: Pane?, draft: String, live: Boolean, onDraft: (String) -> Unit, onSend: () -> Unit, onKey: (Key) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.background(c.surfaceContainer).navigationBarsPadding().imePadding()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
+            KEYS.forEach { cap ->
+                val press = { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); onKey(cap.key) }
+                when (cap) {
+                    is KeyCap.Glyph -> FilledTonalIconButton(press, Modifier.size(48.dp), enabled = live) { Icon(painterResource(cap.icon), cap.label) }
+                    is KeyCap.Word -> FilledTonalButton(press, Modifier.height(48.dp), enabled = live, contentPadding = PaddingValues(horizontal = 16.dp)) { Text(cap.word) }
+                }
+            }
+        }
+        Row(Modifier.padding(start = 12.dp, end = 8.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
+            TextField(
+                draft, onDraft, Modifier.weight(1f).heightIn(min = 56.dp),
+                placeholder = { Text(if (here != null) "Message ${here.agent}" else "Type here") },
+                maxLines = 6, enabled = live, shape = RoundedCornerShape(28.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = c.surfaceContainerHighest, unfocusedContainerColor = c.surfaceContainerHighest, disabledContainerColor = c.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                ),
+                // A shell wants exact text; an agent reads sentences.
+                keyboardOptions = KeyboardOptions(
+                    capitalization = if (here?.status != null) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
+                    autoCorrectEnabled = here?.status != null,
+                ),
+            )
+            // Empty sends a bare Return, which is often what an agent's prompt wants.
+            FilledIconButton(onSend, Modifier.size(56.dp), enabled = live) {
+                Icon(painterResource(if (draft.isEmpty()) R.drawable.ic_key_enter else R.drawable.ic_send), if (draft.isEmpty()) "Send Return" else "Send")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenView(screen: Screen, size: Float, onSize: (Float) -> Unit, onFit: (Int, Int) -> Unit, onWheel: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val style = TextStyle(color = Ink, fontFamily = GoogleSansCode, fontSize = size.sp, lineHeight = (size * 1.32f).sp)
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val cell = remember(style) { measurer.measure("M".repeat(20), style).size.let { Size(it.width / 20f, it.height.toFloat()) } }
+    val covered = rememberGlyphCheck(size)
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var follow by remember { mutableStateOf(true) }
+
+    // Claude Code and other full-screen programs keep their history themselves: a swipe turns the wheel.
+    val wheel = screen.wheelScrolls
+    BoxWithConstraints(
+        modifier.fillMaxSize().background(Paper).pointerInputZoom { onSize((size * it).coerceIn(8f, 22f)) }
+            .then(if (wheel) Modifier.swipeToWheel(cell.height, onWheel) else Modifier)
+    ) {
+        val density = LocalDensity.current
+        val inset = with(density) { 24.dp.toPx() }
+        val columns = ((constraints.maxWidth - inset) / cell.width).toInt()
+        // The tallest it has been: the keyboard sliding up must not make the program redraw.
+        var tallest by remember(constraints.maxWidth, size) { mutableIntStateOf(0) }
+        // Rows that fit inside the 12 dp padding above and below; counting it in cut the top row in half.
+        val rows = ((constraints.maxHeight - with(density) { 24.dp.toPx() }) / cell.height).toInt()
+        LaunchedEffect(columns, rows) { if (rows > tallest) tallest = rows; onFit(columns, tallest) }
+
+        LaunchedEffect(list) {
+            snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving, more) -> if (moving) follow = !more else if (!more) follow = true }
+        }
+        LaunchedEffect(screen, follow, constraints.maxHeight) { if (follow && screen.lines.isNotEmpty()) list.scrollToItem(screen.lines.lastIndex, Int.MAX_VALUE / 2) }
+
+        val lineHeight = with(density) { cell.height.toDp() }
+        LazyColumn(
+            Modifier.fillMaxSize().semantics { contentDescription = screen.lines.indices.joinToString("\n") { screen.lineText(it) }.trimEnd() },
+            list, contentPadding = PaddingValues(12.dp, 12.dp), userScrollEnabled = !wheel,
+        ) {
+            items(screen.lines.size) { i ->
+                val cursor = if (i == screen.cursorLine) screen.cursorColumn else null
+                val line = screen.lines[i]
+                val runs = remember(line, cursor, style) { layOut(line, cursor, style, cell, measurer, covered) }
+                Canvas(Modifier.fillMaxWidth().height(lineHeight)) { runs.forEach { it.draw(this) } }
+            }
+        }
+        if (!follow && !wheel) SmallFloatingActionButton({ follow = true; scope.launch { list.scrollToItem(screen.lines.lastIndex.coerceAtLeast(0)) } }, Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
+            Icon(painterResource(R.drawable.ic_down), "Jump to the latest output")
+        }
+    }
+}
+
+/** Whether the terminal face has a glyph; anything else comes from a fallback font of another width. */
+@Composable
+private fun rememberGlyphCheck(size: Float): (String) -> Boolean {
+    val context = LocalContext.current
+    return remember {
+        val paint = android.graphics.Paint().apply { typeface = ResourcesCompat.getFont(context, R.font.google_sans_code) }
+        val known = HashMap<String, Boolean>()
+        val check: (String) -> Boolean = { g -> known.getOrPut(g) { paint.hasGlyph(g) } }
+        check
+    }
+}
+
+private fun cells(cp: Int): Int = cellWidth(cp)
+
+/** One piece of a line, already measured, at its exact cell. */
+private class Run(val x: Float, val width: Float, val layout: TextLayoutResult?, val bg: Color?, val cell: Size, val centre: Boolean) {
+    fun draw(scope: DrawScope) = with(scope) {
+        bg?.let { drawRect(it, Offset(x, 0f), Size(width, cell.height)) }
+        layout?.let {
+            // A fallback glyph sits centred in its cells, so the grid never drifts whatever its own width.
+            val dx = if (centre) (width - it.size.width) / 2f else 0f
+            drawText(it, topLeft = Offset(x + dx, 0f))
+        }
+    }
+}
+
+/**
+ * Lays a line out on a strict cell grid. Text the face covers goes in runs, which keeps it fast;
+ * a fallback or wide glyph gets cells of its own. The cursor is drawn as an inverted cell.
+ */
+private fun layOut(line: List<Span>, cursor: Int?, base: TextStyle, cell: Size, measurer: TextMeasurer, covered: (String) -> Boolean): List<Run> {
+    val runs = ArrayList<Run>()
+    var col = 0
+    fun styleOf(st: Style, invert: Boolean): Pair<TextStyle, Color?> {
+        var fg = st.fg?.let { Color(it) } ?: Ink
+        var bg = st.bg?.let { Color(it) }
+        if (st.inverse != invert) { val was = fg; fg = bg ?: Paper; bg = was }
+        if (st.dim) fg = fg.copy(alpha = 0.6f)
+        return base.copy(
+            color = fg, fontWeight = if (st.bold) FontWeight.Bold else null, fontStyle = if (st.italic) FontStyle.Italic else null,
+            textDecoration = TextDecoration.combine(listOfNotNull(TextDecoration.Underline.takeIf { st.underline }, TextDecoration.LineThrough.takeIf { st.strike })),
+        ) to bg
+    }
+    fun emit(text: String, startCol: Int, width: Int, st: Style, alone: Boolean) {
+        if (width == 0 && text.isBlank()) return
+        val (ts, bg) = styleOf(st, invert = cursor != null && cursor in startCol until startCol + width)
+        val layout = if (text.isBlank()) null else measurer.measure(text, ts, softWrap = false, maxLines = 1)
+        runs += Run(startCol * cell.width, width * cell.width, layout, bg, cell, centre = alone)
+    }
+    for (span in line) {
+        val text = span.text
+        val run = StringBuilder()
+        var runStart = col
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val n = Character.charCount(cp)
+            val g = text.substring(i, i + n)
+            // Combining marks and joiners stay with what they modify.
+            var j = i + n
+            while (j < text.length && cells(text.codePointAt(j)) == 0) j += Character.charCount(text.codePointAt(j))
+            val cluster = text.substring(i, j)
+            val w = cells(cp).coerceAtLeast(1)
+            val plain = w == 1 && covered(g) && col != cursor
+            if (plain) {
+                if (run.isEmpty()) runStart = col
+                run.append(cluster)
+            } else {
+                if (run.isNotEmpty()) { emit(run.toString(), runStart, col - runStart, span.style, false); run.clear() }
+                emit(cluster, col, w, span.style, alone = true)
+            }
+            col += w
+            i = j
+        }
+        if (run.isNotEmpty()) emit(run.toString(), runStart, col - runStart, span.style, false)
+    }
+    // A cursor past the end of the text is an inverted blank cell.
+    if (cursor != null && cursor >= col) runs += Run(cursor * cell.width, cell.width, null, Ink, cell, false)
+    return runs
+}
+
+/**
+ * Turns a vertical swipe into mouse-wheel notches, and a fling into more of them as it slows.
+ * A slow drag moves one line per line the finger travels, so it stops where you mean; faster
+ * swipes gain up to [MAX_GAIN] times that, like a trackpad. Dragging down goes back, as on a list.
+ */
+private fun Modifier.swipeToWheel(line: Float, onWheel: (Int) -> Unit) = pointerInput(line) {
+    val decay = splineBasedDecay<Float>(this)
+    val slow = 400.dp.toPx(); val fast = 2_000.dp.toPx()
+    coroutineScope {
+        var carry = 0f
+        var fling: Job? = null
+        val tracker = VelocityTracker()
+        fun gain(speed: Float) = 1f + (MAX_GAIN - 1f) * ((kotlin.math.abs(speed) - slow) / (fast - slow)).coerceIn(0f, 1f)
+        fun travel(dy: Float, speed: Float) {
+            carry += dy * gain(speed)
+            val n = (carry / line).toInt()
+            if (n != 0) { carry -= n * line; onWheel(-n) }
+        }
+        detectVerticalDragGestures(
+            onDragStart = { fling?.cancel(); carry = 0f; tracker.resetTracking() },
+            onDragEnd = {
+                val speed = tracker.calculateVelocity().y
+                fling = launch {
+                    var last = 0f
+                    AnimationState(0f, speed).animateDecay(decay) { travel(value - last, velocity); last = value }
+                }
+            },
+        ) { change, dy ->
+            change.consume()
+            tracker.addPosition(change.uptimeMillis, change.position)
+            travel(dy, tracker.calculateVelocity().y)
+        }
+    }
+}
+
+private const val MAX_GAIN = 3f
+
+
+/** Zoom with two fingers, leaving one finger to scroll and select. */
+private fun Modifier.pointerInputZoom(onZoom: (Float) -> Unit) = this.then(Modifier.pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } > 1) {
+                val zoom = event.calculateZoom()
+                if (zoom != 1f) onZoom(zoom)
+                event.changes.forEach { it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+    }
+})
