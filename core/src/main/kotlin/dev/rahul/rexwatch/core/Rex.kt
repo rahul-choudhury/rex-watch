@@ -208,8 +208,15 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
     /** Brings back what this phone closed last. Fails with `not_found` once it is really gone. */
     suspend fun undoClose() { connection.call("client.undo_close"); load() }
 
+    /**
+     * Closes a tab and every program in it. The server keeps it, still running, for about a
+     * minute, and [undoClose] brings it back in that time, but only while this phone stays
+     * attached to the session: see [LivePane.keepAttached].
+     */
     suspend fun closeTab(sessionId: String, tabId: String) {
-        connection.call("session.close_window", buildJsonObject { put("session_id", sessionId); put("window_id", tabId) })
+        connection.call("session.attach", buildJsonObject { put("session_id", sessionId) })
+        connection.call("session.close_window", buildJsonObject { put("session_id", sessionId); put("window_id", tabId); put("undoable", true) })
+        refresh(sessionId)
     }
 
     /** The folders inside each of [roots], as absolute paths. Any open terminal can answer. */

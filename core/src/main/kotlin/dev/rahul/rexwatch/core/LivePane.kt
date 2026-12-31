@@ -48,6 +48,13 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
     private val frames = Channel<Unit>(Channel.CONFLATED)
     private val size = MutableStateFlow<Pair<Int, Int>?>(null)
     private val notches = Channel<Int>(Channel.UNLIMITED)
+    @Volatile private var detachOnExit = true
+
+    /**
+     * Stay attached to the session after this pane stops. Detaching frees what this phone closed
+     * there, so a tab closed from this pane could no longer be brought back.
+     */
+    fun keepAttached() { detachOnExit = false }
 
     // The emulator and what feeds it. The stream's thread writes; frames and checks read, under the lock.
     private val lock = Any()
@@ -131,7 +138,7 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
             }
         } finally {
             // Give the pane back so the desktop returns to its own size.
-            withContext(NonCancellable) {
+            if (detachOnExit) withContext(NonCancellable) {
                 withTimeoutOrNull(3_000) { runCatching { rex.connection.call("session.detach", ids(false)) } }
             }
         }

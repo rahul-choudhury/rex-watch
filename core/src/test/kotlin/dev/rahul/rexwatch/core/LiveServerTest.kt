@@ -33,10 +33,37 @@ class LiveServerTest {
         rex.until { l -> l.any { it.id == pane.sessionId && it.label == "one" } }
         rex.rename(pane.sessionId, "two")
         rex.until { l -> l.any { it.id == pane.sessionId && it.label == "two" } }
-        rex.addTab(pane.sessionId, Launch(null))
+        // As the phone's New tab does: a program, in the folder of the pane on show.
+        val added = rex.addTab(pane.sessionId, Launch("/tmp", "echo new-tab-ran; sleep 30"))
         rex.until { l -> l.first { it.id == pane.sessionId }.tabs.size == 2 }
+        rex.until { l -> l.first { it.id == pane.sessionId }.panes.any { it.id == added.id && it.cwd == "/tmp" } }
+        val tab = LivePane(rex, pane.sessionId, added.id).apply { fit(48, 20) }
+        val job = launch { tab.run() }
+        withTimeout(10.seconds) { tab.screen.first { s -> s.lines.indices.any { s.lineText(it).startsWith("new-tab-ran") } } }
+        job.cancelAndJoin()
         rex.delete(pane.sessionId)
         rex.until { l -> l.none { it.id == pane.sessionId } }
+    }
+
+    /** As the phone does it: close from the pane on show, move to the one beside it, then undo. */
+    @Test fun closeTabCanBeUndone() = live { rex ->
+        val first = rex.create("tabs", Launch("/tmp"))
+        val second = rex.addTab(first.sessionId, Launch("/tmp"))
+        val showing = LivePane(rex, first.sessionId, second.id).apply { fit(48, 20) }
+        val job = launch { try { showing.run() } catch (_: RexException) {} }  // its stream ends as the tab closes
+        withTimeout(10.seconds) { showing.screen.first { it.lines.any { l -> l.isNotEmpty() } } }
+        val tab = rex.sessions.value!!.first { it.id == first.sessionId }.tabs.first { t -> t.panes.any { it.id == second.id } }
+        showing.keepAttached()
+        rex.closeTab(first.sessionId, tab.id)
+        job.cancelAndJoin()
+        rex.until { l -> l.first { it.id == first.sessionId }.tabs.size == 1 }
+        val next = LivePane(rex, first.sessionId, first.id).apply { fit(48, 20) }
+        val nextJob = launch { next.run() }
+        withTimeout(10.seconds) { next.screen.first { it.lines.any { l -> l.isNotEmpty() } } }
+        rex.undoClose()
+        rex.until { l -> l.first { it.id == first.sessionId }.panes.any { it.id == second.id } }
+        nextJob.cancelAndJoin()
+        rex.delete(first.sessionId)
     }
 
     @Test fun deleteCanBeUndone() = live { rex ->

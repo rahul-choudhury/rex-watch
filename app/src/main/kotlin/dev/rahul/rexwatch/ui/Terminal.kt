@@ -118,6 +118,9 @@ fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Un
     var draft by rememberSaveable(paneId) { mutableStateOf("") }
     var closed by remember(paneId) { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var addingTab by remember { mutableStateOf(false) }
+    var startingTab by remember { mutableStateOf<String?>(null) }
+    var closingTab by remember { mutableStateOf<Tab?>(null) }
     val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
 
     val owner = LocalLifecycleOwner.current
@@ -128,6 +131,24 @@ fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Un
     fun attempt(block: suspend () -> Unit) = scope.launch {
         try { block() } catch (e: IOException) { snack.showSnackbar("Not sent. ${e.message ?: "Check the connection and try again."}") }
     }
+    /** Moves to the tab beside it, then closes it, with a minute to change your mind. */
+    fun closeTab(tab: Tab) {
+        val panes = session?.panes.orEmpty()
+        val at = panes.indexOfFirst { it.id == paneId }
+        val next = (panes.drop(at + 1) + panes.take(at).reversed()).firstOrNull { p -> tab.panes.none { it.id == p.id } } ?: return
+        val back = paneId
+        scope.launch {
+            try {
+                pane.keepAttached()
+                rex.closeTab(sessionId, tab.id)
+                onPane(next.id)
+            } catch (e: IOException) { snack.showSnackbar("Couldn't close the tab. ${e.message ?: "Try again."}"); return@launch }
+            if (snack.showSnackbar("Closed ${tabName(tab)}", "Undo", withDismissAction = false, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                try { rex.undoClose(); onPane(back) }
+                catch (e: IOException) { snack.showSnackbar("Couldn't bring it back. ${e.message ?: "It may be gone for good."}") }
+            }
+        }
+    }
 
     TerminalContent(
         session = session, paneId = paneId, screen = screen, link = link, closed = closed, snack = snack, seen = seen,
@@ -136,12 +157,46 @@ fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Un
         onSend = { val text = draft; attempt { pane.submit(text); draft = "" } },
         onKey = { attempt { pane.press(it) } },
         onFit = pane::fit, onWheel = pane::wheel, onBack = onBack, onPane = onPane, onRename = { renaming = true },
+        onNewTab = { addingTab = true },
+        onCloseTab = {
+            val tab = session?.tabs?.firstOrNull { t -> t.panes.any { it.id == paneId } }
+            if (tab != null) { if (tab.panes.size > 1 || tab.panes.any { it.running }) closingTab = tab else closeTab(tab) }
+        },
         onCopy = {
             val text = screen.lines.indices.joinToString("\n") { screen.lineText(it).trimEnd() }.trim('\n')
             clipboard.setPrimaryClip(ClipData.newPlainText("Terminal", text))
             // Android 13+ confirms a copy itself; a snackbar would say it twice.
         },
     )
+    val folder = session?.panes?.firstOrNull { it.id == paneId }?.cwd
+    if (addingTab) NewTabSheet(folder, startingTab, onDismiss = { if (startingTab == null) addingTab = false }) { command ->
+        if (startingTab == null) {
+            startingTab = command
+            scope.launch {
+                try { val made = rex.addTab(sessionId, Launch(folder, command)); addingTab = false; onPane(made.id) }
+                catch (e: IOException) { addingTab = false; snack.showSnackbar("Couldn't open the tab. ${e.message ?: "Try again."}") }
+                finally { startingTab = null }
+            }
+        }
+    }
+    closingTab?.let { tab ->
+        val running = tab.panes.count { it.running }
+        AlertDialog(
+            onDismissRequest = { closingTab = null },
+            icon = { Icon(painterResource(R.drawable.ic_close), null) },
+            title = { Text("Close ${tabName(tab)}?") },
+            text = {
+                val what = when {
+                    running == 1 -> "${tab.panes.first { it.running }.agent} is still running in it and will be stopped."
+                    running > 1 -> "$running agents are still running in it and will be stopped."
+                    else -> "Its ${tab.panes.size} panes close with it."
+                }
+                Text("$what You can undo this for about a minute.")
+            },
+            confirmButton = { TextButton({ closingTab = null; closeTab(tab) }) { Text("Close") } },
+            dismissButton = { TextButton({ closingTab = null }) { Text("Cancel") } },
+        )
+    }
     if (renaming && session != null) RenameDialog(session, onDismiss = { renaming = false }) { name -> renaming = false; attempt { rex.rename(session.id, name) } }
 }
 
@@ -162,6 +217,8 @@ fun TerminalContent(
     onBack: () -> Unit = {},
     onPane: (String) -> Unit = {},
     onRename: () -> Unit = {},
+    onNewTab: () -> Unit = {},
+    onCloseTab: () -> Unit = {},
     onCopy: () -> Unit = {},
     seen: Map<String, Screen> = emptyMap(),
     /** The terminal's width when another client, such as the desktop, sets its size; null when this phone does. */
@@ -192,6 +249,9 @@ fun TerminalContent(
                     Box {
                         IconButton({ menu = true }) { Icon(painterResource(R.drawable.ic_more), "More options") }
                         DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("New tab") }, { menu = false; onNewTab() }, enabled = online, leadingIcon = { Icon(painterResource(R.drawable.ic_add), null) })
+                            // The last tab is the session: closing that is Delete, on the home screen.
+                            if ((session?.tabs?.size ?: 0) > 1) DropdownMenuItem({ Text("Close tab") }, { menu = false; onCloseTab() }, enabled = online, leadingIcon = { Icon(painterResource(R.drawable.ic_close), null) })
                             DropdownMenuItem({ Text("Copy text") }, { menu = false; onCopy() }, leadingIcon = { Icon(painterResource(R.drawable.ic_copy), null) })
                             DropdownMenuItem({ Text("Rename session") }, { menu = false; onRename() }, leadingIcon = { Icon(painterResource(R.drawable.ic_edit), null) })
                         }
@@ -234,6 +294,42 @@ fun TerminalContent(
                     Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(20.dp)),
                     wider = if (id == paneId) sizedElsewhere else null,
                 )
+            }
+        }
+    }
+}
+
+/** Whether closing would stop something mid-task or waiting on the person. */
+private val Pane.running: Boolean get() = activity == Activity.Working || activity == Activity.Blocked
+
+/** How a tab is spoken of: "the Claude tab". */
+private fun tabName(tab: Tab) = "the ${tab.panes.firstOrNull()?.agent ?: "terminal"} tab"
+
+/** Picks what runs in a new tab of this session. It opens in the folder of the pane on show. */
+@Composable
+fun NewTabSheet(folder: String?, starting: String?, onDismiss: () -> Unit, onStart: (String) -> Unit) {
+    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) { NewTabContent(folder, starting, onStart) }
+}
+
+@Composable
+fun NewTabContent(folder: String?, starting: String?, onStart: (String) -> Unit = {}) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Text("New tab", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+        Text("In ${folder?.let(::shortPath) ?: "the home folder"}", Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp),
+            style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Room for the progress bar is kept, so the list doesn't jump when a tab starts.
+        Box(Modifier.fillMaxWidth().height(4.dp).padding(horizontal = 16.dp).offset(y = 8.dp)) {
+            if (starting != null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+        }
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)) {
+            AGENTS.forEachIndexed { i, (command, name) ->
+                SegmentedListItem(
+                    onClick = { onStart(command) },
+                    shapes = ListItemDefaults.segmentedShapes(i, AGENTS.size),
+                    modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+                    colors = ListItemDefaults.segmentedColors(containerColor = c.surfaceBright),
+                ) { Text(name, maxLines = 1) }
             }
         }
     }

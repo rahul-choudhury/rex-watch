@@ -88,6 +88,15 @@ Offline shows a row naming the server, with Retry, and suggests checking Tailsca
 **Terminal (`ui/Terminal.kt`).**
 - A plain top bar with the session name, and the state in words underneath.
 - Tabs (`PrimaryScrollableTabRow`) when a session has more than one pane.
+- **New tab** is in the overflow menu, beside Copy text and Rename session. It opens a modal bottom
+  sheet: "New tab", the folder underneath (the pane on show's), then a segmented list of Claude,
+  Codex, pi and Shell. Tapping one opens the tab there and switches to it. While it starts, a wavy
+  progress bar shows above the list, and the sheet stays open until the tab is there.
+- **Close tab**, in the same menu when the session has more than one tab (closing the last is
+  Delete, on Home). It moves to the tab beside it and offers Undo for about a minute, like Delete.
+  It asks first only when an agent is working or waiting in the tab, or the tab holds several panes.
+  Undo lasts only while the phone stays attached to the session, so the pane being closed doesn't
+  detach as it goes (`LivePane.keepAttached`).
 - The terminal panel, then a row of key buttons (48 dp, filled tonal), then the message field
   and the send button.
 - The terminal is always dark: `Paper #111416`, `Ink #E1E3E3`, with its own 16-colour palette in
