@@ -249,7 +249,7 @@ class Forwards internal constructor(private val rex: Rex, private val scope: Cor
 
     companion object {
         const val TUNNEL = "com.superlogical.tunnel"
-        private const val BYTES = "rex.data.bytes.v1"
+        internal const val BYTES = "rex.data.bytes.v1"
         private val random = SecureRandom()
         private const val NAME_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
         fun hostPort(host: String, port: Int) = if (':' in host) "[$host]:$port" else "$host:$port"

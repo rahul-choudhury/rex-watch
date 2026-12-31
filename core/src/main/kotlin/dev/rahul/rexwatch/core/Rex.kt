@@ -52,6 +52,12 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
     /** Forwarded ports: this phone's, and everyone's to list and close. */
     val forwards = Forwards(this, scope)
 
+    /** How many uploads are under way in each session. */
+    internal val uploadsIn = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** Whether the phone must stay attached to [sessionId]: its forwards and uploads need it to. */
+    internal fun holds(sessionId: String) = forwards.holds(sessionId) || uploadsIn.containsKey(sessionId)
+
     /** Connects, or connects again after [stop]. What was loaded stays on screen meanwhile. */
     fun start() {
         if (!collecting) { collecting = true; scope.launch { connection.events.collect(::onEvent) } }
@@ -169,6 +175,10 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
             else s.copy(tabs = s.tabs.map { t -> t.copy(panes = t.panes.map { if (it.id == id) change(it) else it }) })
         }
     }
+
+    /** Asks the server whether letters typed into this pane would answer an approval prompt now. */
+    suspend fun lettersAnswer(sessionId: String, paneId: String): Boolean =
+        terminal(sessionId, paneId, "program_status").list("records").any { parseStatus(it).lettersAnswer }
 
     // What a person can do.
 

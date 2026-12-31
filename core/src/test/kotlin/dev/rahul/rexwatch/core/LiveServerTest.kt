@@ -205,7 +205,8 @@ class LiveServerTest {
         val job = launch { live.run() }
         withTimeout(10.seconds) { live.screen.first { it.lines.any { l -> l.isNotEmpty() } } }
         live.submit("seq -f 'row %.0f' 1 500 | less --mouse")
-        fun Screen.top() = lines.indices.map { lineText(it).trim() }.first { it.isNotEmpty() }
+        // Blank for a moment while less takes over the screen.
+        fun Screen.top() = lines.indices.map { lineText(it).trim() }.firstOrNull { it.isNotEmpty() }
         withTimeout(10.seconds) { live.screen.first { it.wheelScrolls && it.top() == "row 1" } }
         live.wheel(6)
         withTimeout(10.seconds) { live.screen.first { it.top() != "row 1" } }

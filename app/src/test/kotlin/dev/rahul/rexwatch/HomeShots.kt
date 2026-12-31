@@ -18,6 +18,12 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.rahul.rexwatch.ui.NewSessionContent
 import dev.rahul.rexwatch.ui.SettingsContent
 import dev.rahul.rexwatch.ui.RexTheme
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import dev.rahul.rexwatch.ui.ShareContent
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +55,51 @@ class HomeShots {
     @Test fun terminal() = shot("terminal-light") { TerminalContent(claude, claude.panes.first().id, SampleScreen.screen, LinkState.Online, closed = false, draft = "") }
     @Test fun terminalDark() = shot("terminal-dark", dark = true) { TerminalContent(claude, claude.panes.first().id, SampleScreen.screen, LinkState.Online, closed = false, draft = "Use the release build instead") }
     @Test fun terminalTabs() = shot("terminal-tabs") { val s = Sample.sessions[3]; TerminalContent(s, s.panes.first().id, SampleScreen.screen, LinkState.Offline("timed out"), closed = false, draft = "") }
+
+    private val photo = Sending(1, "session:a", claude.panes.first().id, 1, "PXL_20261230_140512345.jpg", sent = 1_900_000, total = 4_200_000)
+    private val failed = Sending(2, "session:a", claude.panes.first().id, 3, "build.log", total = 9_000, problem = "Can't reach the server. Check that Tailscale is on.")
+    @Test fun uploading() = shot("upload-light") { TerminalContent(claude, claude.panes.first().id, SampleScreen.screen, LinkState.Online, closed = false, draft = "Why is this cut off?", sending = listOf(photo)) }
+    @Test fun uploadingDark() = shot("upload-dark", dark = true) { TerminalContent(claude, claude.panes.first().id, SampleScreen.screen, LinkState.Online, closed = false, draft = "", sending = listOf(photo.copy(sent = 0, total = null, name = null), failed)) }
+    private val asking = Sample.codexAsking
+    @Test fun codexAsking() = shot("codex-asking-light") { TerminalContent(asking, asking.panes.first().id, SampleScreen.screen, LinkState.Online, closed = false, draft = "Maybe later") }
+    @Test fun codexAskingDark() = shot("codex-asking-dark", dark = true) { TerminalContent(asking, asking.panes.first().id, SampleScreen.screen, LinkState.Online, closed = false, draft = "", sending = listOf(photo.copy(held = true, sent = 0))) }
+    @Test fun share() = shot("share-light") { ShareContent(Shared(List(2) { android.net.Uri.EMPTY }, null), Sample.sessions, LinkState.Online, "dev-box-rex") }
+    @Test fun shareOfflineDark() = shot("share-offline-dark", dark = true) { ShareContent(Shared(emptyList(), "https://example.com"), Sample.sessions.take(3), LinkState.Offline("timed out"), "dev-box-rex") }
+    @Test fun attachSheet() = attachShot("attach-light", dark = false)
+    @Test fun attachSheetDark() = attachShot("attach-dark", dark = true)
+    private fun attachShot(name: String, dark: Boolean) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { RexTheme(dark = dark, dynamic = false) { TerminalContent(claude, claude.panes.first().id, SampleScreen.screen, LinkState.Online, closed = false, draft = "") } }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithContentDescription("Attach").performClick()
+        // The sheet is its own window, which needs a frame to appear before its opening can run.
+        repeat(5) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() }
+        compose.mainClock.advanceTimeBy(1_000)
+        captureScreenRoboImage("build/shots/$name.png")
+    }
+
+    /** A menu is its own window too, and needs a frame to appear before its opening can run. */
+    private fun menuShot(name: String, dark: Boolean, open: () -> Unit, content: @Composable () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { RexTheme(dark = dark, dynamic = false, content = content) }
+        compose.mainClock.advanceTimeBy(600)
+        open()
+        repeat(5) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() }
+        compose.mainClock.advanceTimeBy(1_000)
+        captureScreenRoboImage("build/shots/$name.png")
+    }
+    private fun terminalMenu(name: String, dark: Boolean) = menuShot(name, dark, { compose.onNodeWithContentDescription("More options").performClick() }) {
+        val s = Sample.sessions[3]; TerminalContent(s, s.panes.first().id, SampleScreen.screen, LinkState.Online, closed = false, draft = "")
+    }
+    @Test fun terminalMenu() = terminalMenu("menu-light", dark = false)
+    @Test fun terminalMenuDark() = terminalMenu("menu-dark", dark = true)
+    @Test fun sessionMenu() = menuShot("menu-session", dark = false, { compose.onNodeWithText("dotfiles").performTouchInput { longClick() } }) {
+        HomeContent("dev-box-rex", LinkState.Online, Sample.sessions, watching = true, now = Sample.now)
+    }
+    /** Keys squash towards a square while a finger is on them. */
+    @Test fun pressedKey() = menuShot("key-pressed", dark = false, { compose.onNodeWithText("Ctrl C").performTouchInput { down(center) } }) {
+        TerminalContent(claude, claude.panes.first().id, SampleScreen.screen, LinkState.Online, closed = false, draft = "")
+    }
 
     /** Claude scrolled back, from a full-screen program: its pinned prompt is the first row, whole. */
     @Test fun terminalScrolledBack() = shot("terminal-scrolled", dark = true) {

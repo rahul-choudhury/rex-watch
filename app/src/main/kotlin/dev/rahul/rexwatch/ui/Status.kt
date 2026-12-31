@@ -7,7 +7,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -84,7 +85,7 @@ fun StatusMark(a: Activity, size: Dp = 40.dp) {
     val c = MaterialTheme.colorScheme
     Box(Modifier.size(size), Alignment.Center) {
         when (a) {
-            Activity.Working -> LoadingIndicator(Modifier.size(size), color = c.primary)
+            Activity.Working -> WorkingRing(size)
             Activity.Blocked -> Badge(MaterialShapes.Cookie9Sided, c.tertiary, c.onTertiary, R.drawable.ic_hand, size)
             Activity.Failed -> Badge(MaterialShapes.Square, c.error, c.onError, R.drawable.ic_close, size)
             Activity.Finished -> Badge(MaterialShapes.Circle, c.primaryContainer, c.onPrimaryContainer, R.drawable.ic_check, size)
@@ -98,3 +99,15 @@ private fun Badge(shape: androidx.graphics.shapes.RoundedPolygon, fill: Color, i
     Surface(Modifier.size(size), shape.toShape(), fill, ink) {
         Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), null, Modifier.size(size * 0.5f)) }
     }
+
+/** A wavy ring turning for as long as the agent works. Small, it goes without the icon, and its waves shrink to stay round. */
+@Composable
+private fun WorkingRing(size: Dp) {
+    val c = MaterialTheme.colorScheme
+    val small = size < 36.dp
+    CircularWavyProgressIndicator(
+        Modifier.size(size), color = c.primary, trackColor = c.secondaryContainer,
+        wavelength = if (small) 9.dp else WavyProgressIndicatorDefaults.CircularWavelength,
+    )
+    if (!small) Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(size * 0.42f), tint = c.primary)
+}

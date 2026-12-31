@@ -60,6 +60,11 @@ one. If a screen needs something Material lacks, make it look like Material made
 
 - Material Expressive shapes. Lists are **segmented groups** (`SegmentedListItem` with
   `ListItemDefaults.segmentedShapes`): large outer corners, small inner ones, a small gap between rows.
+- **Menus** are `GroupedMenu` (`ui/Menu.kt`): Material's vertical menu, each group of actions its own
+  rounded block with the standard gap between. At most three groups, never the older square menu.
+- **Buttons change shape while pressed:** every button passes its `shapes()` pair, keys included.
+- The floating button is `SmallExtendedFloatingActionButton`; Material is retiring the original.
+- A row that does nothing when tapped is the static `SegmentedListItem`, so it shows no ripple.
 - Status badges use `MaterialShapes` polygons, so state never rests on colour alone (below).
 - The terminal sits in a 20 dp rounded panel with 8 dp side margins. The message field is fully
   rounded (28 dp).
@@ -70,11 +75,14 @@ one. If a screen needs something Material lacks, make it look like Material made
 
 | State | Mark |
 | --- | --- |
-| Working | Material `LoadingIndicator` in primary |
+| Working | Wavy progress ring in primary, turning around a terminal icon (ring only below 36 dp) |
 | Needs you | 9-sided cookie in tertiary, hand icon |
 | Failed | Square in error, cross icon |
 | Finished | Circle in primary container, tick icon |
 | Idle | Small outline dot |
+
+Material's `LoadingIndicator` is for waits of a few seconds, such as connecting. Agents work for
+minutes, so they get the ring.
 
 ## Screens
 
@@ -86,9 +94,9 @@ what the agent said, and how long ago ("4 min"). An extended FAB "New session" s
 Offline shows a row naming the server, with Retry, and suggests checking Tailscale.
 
 **Terminal (`ui/Terminal.kt`).**
-- A plain top bar with the session name, and the state in words underneath.
+- A plain top bar with the session name, and the state in words as its subtitle.
 - Tabs (`PrimaryScrollableTabRow`) when a session has more than one pane.
-- **New tab** is in the overflow menu, beside Copy text and Rename session. It opens a modal bottom
+- **New tab** is in the overflow menu, above Copy text and Rename session, which are a group of their own. It opens a modal bottom
   sheet: "New tab", the folder underneath (the pane on show's), then a segmented list of Claude,
   Codex, pi and Shell. Tapping one opens the tab there and switches to it. While it starts, a wavy
   progress bar shows above the list, and the sheet stays open until the tab is there.
@@ -99,6 +107,22 @@ Offline shows a row naming the server, with Retry, and suggests checking Tailsca
   detach as it goes (`LivePane.keepAttached`).
 - The terminal panel, then a row of key buttons (48 dp, filled tonal), then the message field
   and the send button.
+- **Attach** (paperclip, at the start of the message field) opens a modal bottom sheet like
+  New tab's: "Attach", then a segmented list of Photos, Camera and Files, each with its icon. The
+  sheet slides away, then Android's own picker or camera opens, so the app asks for no
+  permission. Not a dropdown menu: over the keys it was cramped and looked foreign. Files go to the
+  server, and Rex types their paths into the agent's own prompt, as if they'd been dropped on the
+  desktop's terminal. Nothing is submitted: the person adds a message and sends.
+- While files are on their way, a row above the keys names them, with the amount sent, a wavy bar
+  and a cross to cancel. Send waits for them, because a message sent first would go without them.
+  A failure turns the row to error container, says why, and offers Retry; it never retries by
+  itself, since a dropped connection can hide a success. Leaving the screen doesn't stop it.
+- **At a Codex approval prompt, words and files wait.** Codex takes single letters as answers, so
+  the `y` in "maybe later" would approve the command, and it throws a file's path away. While one
+  is open (Rex's status: Codex, blocked, permission), Send works only empty, as Return; Attach is
+  off; files already picked are held; and a tertiary-container line says to answer with the keys.
+  The draft stays. Claude keeps typed text in its own message box, so nothing is held for it.
+- Photos in formats agents can't open (HEIC, AVIF) go as JPEG; everything else goes as it is.
 - Backspace and the arrows repeat while held, as on a keyboard: a tap presses once, a hold past
   400 ms presses again and again, speeding up, until let go. Esc, Return, Ctrl C, Tab and Shift
   Tab never repeat. A press that becomes a scroll of the key row sends nothing.
@@ -117,7 +141,14 @@ Offline shows a row naming the server, with Retry, and suggests checking Tailsca
 
 **New session (`ui/NewSession.kt`).** A connected toggle-button row (Claude, Codex, pi, Shell),
 a search field, then a segmented list of projects. While a session starts, a wavy linear progress
-indicator shows. The screen stays at full colour, without disabled greying.
+indicator shows. The screen stays at full colour, without disabled greying. The search
+field filters the list in place rather than opening Material's full-screen search, which would hide
+the choice of agent.
+
+**Send to (`ShareScreen` in `ui/Attach.kt`).** Where Android's share sheet leads ("Send to an
+agent"). A `LargeFlexibleTopAppBar` "Send to", with what was shared as subtitle, then one segmented
+list of every pane: agents first, by how much they want you, shells last. Picking one opens its
+terminal with the files on their way. Shared text goes in the message field, unsent.
 
 **Ports (`ui/Ports.kt`).** Port forwarding, like the Mac client's: a port on the server opens
 on the phone as `localhost:<port>`, in the phone's own browser. A `LargeFlexibleTopAppBar`

@@ -138,9 +138,9 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
             }
         } finally {
             // Give the pane back so the desktop returns to its own size.
-            // Forwards in this session need the phone attached: give back only this terminal then.
+            // Forwards and uploads in this session need the phone attached: give back only this terminal then.
             if (detachOnExit) withContext(NonCancellable) {
-                val release = if (rex.forwards.holds(sessionId)) "session.disown_block" else "session.detach"
+                val release = if (rex.holds(sessionId)) "session.disown_block" else "session.detach"
                 withTimeoutOrNull(3_000) { runCatching { rex.connection.call(release, ids(release == "session.disown_block")) } }
             }
         }
@@ -321,6 +321,8 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
     /** Enters a prompt and submits it. Return goes on its own, or agents read it as part of a paste. */
     suspend fun submit(text: String) {
         if (text.isNotEmpty()) {
+            // The prompt may have opened since the screen last heard, so ask again right before typing.
+            if (rex.lettersAnswer(sessionId, paneId)) throw IOException("Codex is asking for your approval. Answer that first.")
             type(if ('\n' in text && screen.value.bracketedPaste) "\u001b[200~$text\u001b[201~" else text)
             delay(80)
         }

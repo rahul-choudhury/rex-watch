@@ -15,7 +15,14 @@ data class ProgramStatus(
     val message: String?,
     val progress: Int?,
     val updatedAt: String,
-)
+) {
+    /**
+     * An approval prompt that takes single letters as answers, as Codex's does: `y` anywhere in a
+     * message approves the command, and a pasted path is thrown away. Claude keeps what is typed
+     * at its prompt in its message box, so it needs no such care.
+     */
+    val lettersAnswer: Boolean get() = activity == Activity.Blocked && waitingFor == "permission" && app == "codex"
+}
 
 data class Pane(
     val id: String,
@@ -28,6 +35,8 @@ data class Pane(
 ) {
     val status: ProgramStatus? get() = statuses.values.minWithOrNull(compareBy<ProgramStatus> { it.activity }.thenByDescending { it.updatedAt })
     val activity: Activity get() = status?.activity ?: Activity.Idle
+    /** See [ProgramStatus.lettersAnswer]. */
+    val lettersAnswer: Boolean get() = statuses.values.any { it.lettersAnswer }
     val name: String get() = status?.app ?: program?.removePrefix("-") ?: label
 }
 

@@ -10,6 +10,9 @@ for a walk, and for stepping in when one of them needs you.
   comes first, with its question, then the ones working, finished and quiet.
 - **Open any agent.** Its terminal is drawn on the phone. You can scroll through its history,
   type, send keys (Esc, arrows, Ctrl C, Tab…), and paste multi-line prompts.
+- **Send images and files.** Attach photos, a new camera shot or any file, or share to Rex Watch
+  from another app. Files are copied to your server, up to 100 MB each, and their paths typed into
+  the agent's prompt. Rex removes them when the terminal closes.
 - **Manage sessions.** Start a new one in any project with Claude, Codex, pi or a shell. Rename
   or delete sessions, and switch between the panes of a session.
 - **Alerts on a walk.** An optional foreground service notifies you when an agent needs you, even
@@ -88,7 +91,8 @@ kill %1      # stop it when done: anyone on the machine can use that port
 ```
 
 `AgentScrollTest` checks the emulator against real agents, and `FilmTest` films the terminal
-scrolling. Their headers say how to run them.
+scrolling. `UploadTest` hands real agents a picture and a file, and checks that a file sent at an
+approval prompt doesn't answer it. Their headers say how to run them.
 
 ## Licences
 

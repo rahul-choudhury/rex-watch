@@ -129,8 +129,8 @@ fun PortsScreen(rex: Rex, onBack: () -> Unit) {
             icon = { Icon(painterResource(R.drawable.ic_close), null) },
             title = { Text("Stop ${f.ownerName}'s forward?") },
             text = { Text("${f.ownerName} will lose its way through to ${f.target}. Anything connected through it is cut off. This can't be undone.") },
-            confirmButton = { TextButton({ stopping = null; stop(f) }) { Text("Stop") } },
-            dismissButton = { TextButton({ stopping = null }) { Text("Cancel") } },
+            confirmButton = { TextButton({ stopping = null; stop(f) }, ButtonDefaults.shapes()) { Text("Stop") } },
+            dismissButton = { TextButton({ stopping = null }, ButtonDefaults.shapes()) { Text("Cancel") } },
         )
     }
 }
@@ -163,13 +163,13 @@ fun PortsContent(
             LargeFlexibleTopAppBar(
                 title = { Text("Ports") },
                 subtitle = { Text(if (online) "Forwarded from $server" else "Offline", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "Back") } },
+                navigationIcon = { IconButton(onBack, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_back), "Back") } },
                 scrollBehavior = bar,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surfaceContainer, scrolledContainerColor = c.surfaceContainer),
             )
         },
         floatingActionButton = {
-            if (online && canAdd) ExtendedFloatingActionButton(
+            if (online && canAdd) SmallExtendedFloatingActionButton(
                 text = { Text("Forward a port") }, icon = { Icon(painterResource(R.drawable.ic_add), null) },
                 onClick = onAdd, expanded = !list.canScrollBackward,
             )
@@ -240,28 +240,28 @@ private fun PortRow(
     shapes: ListItemShapes,
     headline: String,
     supporting: String,
-    onClick: () -> Unit = {},
+    onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit,
     highlight: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
-    SegmentedListItem(
-        onClick = onClick, shapes = shapes,
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = if (highlight) c.primaryContainer else c.surfaceBright,
-            contentColor = if (highlight) c.onPrimaryContainer else c.onSurface,
-            supportingContentColor = if (highlight) c.onPrimaryContainer else c.onSurfaceVariant,
-        ),
-        leadingContent = { Icon(painterResource(R.drawable.ic_ports), null) },
-        trailingContent = trailing,
-        supportingContent = { Text(supporting, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-    ) { Text(headline, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val colors = ListItemDefaults.segmentedColors(
+        containerColor = if (highlight) c.primaryContainer else c.surfaceBright,
+        contentColor = if (highlight) c.onPrimaryContainer else c.onSurface,
+        supportingContentColor = if (highlight) c.onPrimaryContainer else c.onSurfaceVariant,
+    )
+    val leading = @Composable { Icon(painterResource(R.drawable.ic_ports), null) }
+    val below = @Composable { Text(supporting, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    val title = @Composable { Text(headline, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    // Another device's forward can only be stopped, so its row doesn't answer a tap.
+    if (onClick == null) SegmentedListItem(shapes = shapes, colors = colors, leadingContent = leading, trailingContent = trailing, supportingContent = below, content = title)
+    else SegmentedListItem(onClick = onClick, shapes = shapes, colors = colors, leadingContent = leading, trailingContent = trailing, supportingContent = below, content = title)
 }
 
 @Composable
 private fun Stop(working: Boolean, label: String, onClick: () -> Unit) {
     if (working) LoadingIndicator(Modifier.size(40.dp))
-    else IconButton(onClick) { Icon(painterResource(R.drawable.ic_close), label) }
+    else IconButton(onClick, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close), label) }
 }
 
 @Composable
@@ -297,7 +297,7 @@ private fun AddForwardDialog(server: String, onDismiss: () -> Unit, onForward: (
                 keyboardActions = KeyboardActions(onGo = { target?.let { onForward(it.first, it.second) } }),
             )
         },
-        confirmButton = { TextButton({ target?.let { onForward(it.first, it.second) } }, enabled = target != null) { Text("Forward") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton({ target?.let { onForward(it.first, it.second) } }, ButtonDefaults.shapes(), enabled = target != null) { Text("Forward") } },
+        dismissButton = { TextButton(onDismiss, ButtonDefaults.shapes()) { Text("Cancel") } },
     )
 }

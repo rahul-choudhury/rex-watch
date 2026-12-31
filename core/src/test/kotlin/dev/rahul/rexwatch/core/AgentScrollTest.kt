@@ -6,6 +6,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.parallel.ResourceLock
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
 
@@ -17,6 +18,7 @@ import kotlin.time.Duration.Companion.seconds
  * REX_TEST_URL=http://127.0.0.1:7391 REX_TEST_AGENT_SESSIONS=claudetest,codextest,pitest ./gradlew :core:test
  * It scrolls, and types a word into the input box and deletes it again; it never presses Enter.
  */
+@ResourceLock("agents") // Two tests typing into one agent would garble each other.
 class AgentScrollTest {
     private val url = System.getenv("REX_TEST_URL").orEmpty()
     private val labels = System.getenv("REX_TEST_AGENT_SESSIONS").orEmpty().split(',').filter { it.isNotBlank() }

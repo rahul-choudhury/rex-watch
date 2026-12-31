@@ -80,7 +80,7 @@ fun NewSessionContent(
         topBar = {
             TopAppBar(
                 title = { Text("New session") },
-                navigationIcon = { IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "Back") } },
+                navigationIcon = { IconButton(onBack, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_back), "Back") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surfaceContainer),
             )
         },
@@ -109,7 +109,7 @@ fun NewSessionContent(
                 filter, onFilter, Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
                 placeholder = { Text("Find a project, or type a path") }, singleLine = true,
                 leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-                trailingIcon = { if (filter.isNotEmpty()) IconButton({ onFilter("") }) { Icon(painterResource(R.drawable.ic_close), "Clear") } },
+                trailingIcon = { if (filter.isNotEmpty()) IconButton({ onFilter("") }, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_close), "Clear") } },
                 shape = RoundedCornerShape(28.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = c.surfaceContainerHighest, unfocusedContainerColor = c.surfaceContainerHighest,

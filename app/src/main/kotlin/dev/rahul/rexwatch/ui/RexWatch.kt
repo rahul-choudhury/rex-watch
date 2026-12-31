@@ -28,7 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rahul.rexwatch.App
 import kotlinx.coroutines.CancellationException
 
-/** Where the person is, as a string so it survives the process: home, new, settings, ports, or a pane. */
+/** Where the person is, as a string so it survives the process: home, new, settings, ports, share, or a pane. */
 private fun depth(place: String) = if (place == "home") 0 else 1
 
 @Composable
@@ -41,7 +41,7 @@ fun RexWatch(app: App) {
 
         var pull by remember { mutableFloatStateOf(0f) }
         PredictiveBackHandler(enabled = place != "home" && rex != null) { progress ->
-            try { progress.collect { pull = it.progress }; place = "home" } catch (_: CancellationException) {} finally { pull = 0f }
+            try { progress.collect { pull = it.progress }; place = "home"; app.shared.value = null } catch (_: CancellationException) {} finally { pull = 0f }
         }
 
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -62,9 +62,10 @@ fun RexWatch(app: App) {
                         at == "new" -> NewSessionScreen(app, live, onBack = { go("home") }) { go("pane ${it.sessionId} ${it.id}") }
                         at == "settings" -> SettingsScreen(app, first = false) { go("home") }
                         at == "ports" -> PortsScreen(live) { go("home") }
+                        at == "share" -> ShareScreen(app, live, onBack = { app.shared.value = null; go("home") }) { go("pane ${it.sessionId} ${it.id}") }
                         at.startsWith("pane ") -> {
                             val (_, session, pane) = at.split(' ')
-                            TerminalScreen(live, session, pane, onBack = { go("home") }, onPane = { go("pane $session $it") })
+                            TerminalScreen(live, session, pane, app = app, onBack = { go("home") }, onPane = { go("pane $session $it") })
                         }
                         else -> HomeScreen(app, live, onNew = { go("new") }, onSettings = { go("settings") }, onPorts = { go("ports") }) { go("pane ${it.sessionId} ${it.id}") }
                     }

@@ -73,8 +73,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import dev.rahul.rexwatch.App
 import dev.rahul.rexwatch.R
+import dev.rahul.rexwatch.Sending
 import dev.rahul.rexwatch.core.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -106,7 +110,7 @@ private val KEYS = listOf(
 )
 
 @Composable
-fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Unit, onPane: (String) -> Unit) {
+fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Unit, app: App? = null, onPane: (String) -> Unit) {
     val pane = remember(paneId) { LivePane(rex, sessionId, paneId) }
     val current by pane.screen.collectAsStateWithLifecycle()
     val elsewhere by pane.sizedElsewhere.collectAsStateWithLifecycle()
@@ -122,6 +126,14 @@ fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Un
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     var draft by rememberSaveable(paneId) { mutableStateOf("") }
+    // Text shared from another app waits in the message field, to be read over before it's sent.
+    val handed by (app?.drafts ?: remember { MutableStateFlow(emptyMap()) }).collectAsStateWithLifecycle()
+    LaunchedEffect(handed[paneId]) {
+        val text = handed[paneId] ?: return@LaunchedEffect
+        draft = if (draft.isBlank()) text else "$draft\n$text"
+        app?.drafts?.update { it - paneId }
+    }
+    val sending by (app?.uploads?.all ?: remember { MutableStateFlow(emptyList()) }).collectAsStateWithLifecycle()
     var closed by remember(paneId) { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var addingTab by remember { mutableStateOf(false) }
@@ -160,6 +172,9 @@ fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Un
         session = session, paneId = paneId, screen = screen, link = link, closed = closed, snack = snack, seen = seen,
         sizedElsewhere = if (elsewhere) serverColumns else null, onFitHere = { attempt { pane.fitHere() } },
         draft = draft, onDraft = { draft = it },
+        sending = sending.filter { it.paneId == paneId },
+        attach = app?.let { a -> rememberAttach { uris -> a.uploads.start(sessionId, paneId, uris) } },
+        onCancelUpload = { app?.uploads?.cancel(it) }, onRetryUpload = { app?.uploads?.retry(it) },
         onSend = { val text = draft; attempt { pane.submit(text); draft = "" } },
         onKey = { attempt { pane.press(it) } },
         onFit = pane::fit, onWheel = pane::wheel, onHistory = pane::wantHistory, onBack = onBack, onPane = onPane, onRename = { renaming = true },
@@ -199,8 +214,8 @@ fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Un
                 }
                 Text("$what You can undo this for about a minute.")
             },
-            confirmButton = { TextButton({ closingTab = null; closeTab(tab) }) { Text("Close") } },
-            dismissButton = { TextButton({ closingTab = null }) { Text("Cancel") } },
+            confirmButton = { TextButton({ closingTab = null; closeTab(tab) }, ButtonDefaults.shapes()) { Text("Close") } },
+            dismissButton = { TextButton({ closingTab = null }, ButtonDefaults.shapes()) { Text("Cancel") } },
         )
     }
     if (renaming && session != null) RenameDialog(session, onDismiss = { renaming = false }) { name -> renaming = false; attempt { rex.rename(session.id, name) } }
@@ -232,6 +247,12 @@ fun TerminalContent(
     /** The terminal's width when another client, such as the desktop, sets its size; null when this phone does. */
     sizedElsewhere: Int? = null,
     onFitHere: () -> Unit = {},
+    /** Files on their way to this pane. */
+    sending: List<Sending> = emptyList(),
+    /** The ways to attach a file, or null where files can't be sent. */
+    attach: Attach? = Attach(),
+    onCancelUpload: (Long) -> Unit = {},
+    onRetryUpload: (Long) -> Unit = {},
 ) {
     val here = session?.panes?.firstOrNull { it.id == paneId }
     val online = link is LinkState.Online
@@ -242,34 +263,34 @@ fun TerminalContent(
         containerColor = c.surfaceContainer,
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text(session?.label ?: "Terminal", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            when { closed -> "This terminal has closed"; link is LinkState.Offline -> "Offline, reconnecting"; !online -> "Connecting…"; else -> here?.let(::headline).orEmpty() },
-                            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.onSurfaceVariant,
-                        )
-                    }
+                title = { Text(session?.label ?: "Terminal", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                subtitle = {
+                    Text(
+                        when { closed -> "This terminal has closed"; link is LinkState.Offline -> "Offline, reconnecting"; !online -> "Connecting…"; else -> here?.let(::headline).orEmpty() },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 },
-                navigationIcon = { IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "Back") } },
+                navigationIcon = { IconButton(onBack, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_back), "Back") } },
                 actions = {
                     if (here != null && here.activity != Activity.Idle) Box(Modifier.padding(end = 4.dp)) { StatusMark(here.activity, 28.dp) }
                     Box {
-                        IconButton({ menu = true }) { Icon(painterResource(R.drawable.ic_more), "More options") }
-                        DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text("New tab") }, { menu = false; onNewTab() }, enabled = online, leadingIcon = { Icon(painterResource(R.drawable.ic_add), null) })
-                            // The last tab is the session: closing that is Delete, on the home screen.
-                            if ((session?.tabs?.size ?: 0) > 1) DropdownMenuItem({ Text("Close tab") }, { menu = false; onCloseTab() }, enabled = online, leadingIcon = { Icon(painterResource(R.drawable.ic_close), null) })
-                            DropdownMenuItem({ Text("Copy text") }, { menu = false; onCopy() }, leadingIcon = { Icon(painterResource(R.drawable.ic_copy), null) })
-                            DropdownMenuItem({ Text("Rename session") }, { menu = false; onRename() }, leadingIcon = { Icon(painterResource(R.drawable.ic_edit), null) })
-                        }
+                        IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_more), "More options") }
+                        GroupedMenu(
+                            menu, { menu = false },
+                            listOfNotNull(
+                                MenuAction("New tab", R.drawable.ic_add, online, onNewTab),
+                                // The last tab is the session: closing that is Delete, on the home screen.
+                                if ((session?.tabs?.size ?: 0) > 1) MenuAction("Close tab", R.drawable.ic_close, online, onCloseTab) else null,
+                            ),
+                            listOf(MenuAction("Copy text", R.drawable.ic_copy, onClick = onCopy), MenuAction("Rename session", R.drawable.ic_edit, onClick = onRename)),
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surfaceContainer),
             )
         },
         snackbarHost = { SnackbarHost(snack) },
-        bottomBar = { Composer(here, draft, live, onDraft, onSend, onKey) },
+        bottomBar = { Composer(here, draft, live, onDraft, onSend, onKey, sending, attach, onCancelUpload, onRetryUpload) },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             val panes = session?.panes.orEmpty()
@@ -351,23 +372,41 @@ private fun SizedElsewhere(onFitHere: () -> Unit) {
     Surface(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp).fillMaxWidth(), RoundedCornerShape(20.dp), c.secondaryContainer, c.onSecondaryContainer) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Sized for another screen", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onFitHere) { Text("Fit to phone") }
+            TextButton(onFitHere, ButtonDefaults.shapes()) { Text("Fit to phone") }
+        }
+    }
+}
+
+/** Said while an agent's approval prompt would take a message's letters as its answer. */
+@Composable
+private fun AnswerWithKeys() {
+    val c = MaterialTheme.colorScheme
+    Surface(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp).fillMaxWidth(), RoundedCornerShape(20.dp), c.tertiaryContainer, c.onTertiaryContainer) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("Answer Codex with the keys", style = MaterialTheme.typography.bodyMediumEmphasized)
+            Text("Arrows to choose, Return to confirm, Esc for no. Messages and files wait until then.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable
-private fun Composer(here: Pane?, draft: String, live: Boolean, onDraft: (String) -> Unit, onSend: () -> Unit, onKey: (Key) -> Unit) {
+private fun Composer(here: Pane?, draft: String, live: Boolean, onDraft: (String) -> Unit, onSend: () -> Unit, onKey: (Key) -> Unit,
+    sending: List<Sending>, attach: Attach?, onCancelUpload: (Long) -> Unit, onRetryUpload: (Long) -> Unit,
+) {
     val haptics = LocalHapticFeedback.current
     val c = MaterialTheme.colorScheme
     Column(Modifier.background(c.surfaceContainer).navigationBarsPadding().imePadding()) {
+        sending.forEach { s -> key(s.id) { UploadRow(s, { onCancelUpload(s.id) }, { onRetryUpload(s.id) }) } }
+        // Letters would answer the agent's prompt, so words wait and the keys do the answering.
+        val asking = here?.lettersAnswer == true
+        AnimatedVisibility(asking && live, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { AnswerWithKeys() }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
             KEYS.forEach { cap ->
                 val source = remember { MutableInteractionSource() }
                 val tap = if (cap.repeats) rememberHoldToRepeat(source) { onKey(cap.key) } else ({ haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); onKey(cap.key) })
                 when (cap) {
-                    is KeyCap.Glyph -> FilledTonalIconButton(tap, Modifier.size(48.dp), enabled = live, interactionSource = source) { Icon(painterResource(cap.icon), cap.label) }
-                    is KeyCap.Word -> FilledTonalButton(tap, Modifier.height(48.dp), enabled = live, contentPadding = PaddingValues(horizontal = 16.dp), interactionSource = source) { Text(cap.word) }
+                    is KeyCap.Glyph -> FilledTonalIconButton(tap, IconButtonDefaults.shapes(), Modifier.size(48.dp), enabled = live, interactionSource = source) { Icon(painterResource(cap.icon), cap.label) }
+                    is KeyCap.Word -> FilledTonalButton(tap, ButtonDefaults.shapes(), Modifier.height(48.dp), enabled = live, contentPadding = PaddingValues(horizontal = 16.dp), interactionSource = source) { Text(cap.word) }
                 }
             }
         }
@@ -375,6 +414,7 @@ private fun Composer(here: Pane?, draft: String, live: Boolean, onDraft: (String
             TextField(
                 draft, onDraft, Modifier.weight(1f).heightIn(min = 56.dp),
                 placeholder = { Text(if (here != null) "Message ${here.agent}" else "Type here") },
+                leadingIcon = attach?.let { { AttachButton(it, live && !asking) } },
                 maxLines = 6, enabled = live, shape = RoundedCornerShape(28.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = c.surfaceContainerHighest, unfocusedContainerColor = c.surfaceContainerHighest, disabledContainerColor = c.surfaceContainerHigh,
@@ -387,7 +427,8 @@ private fun Composer(here: Pane?, draft: String, live: Boolean, onDraft: (String
                 ),
             )
             // Empty sends a bare Return, which is often what an agent's prompt wants.
-            FilledIconButton(onSend, Modifier.size(56.dp), enabled = live) {
+            // A message sent before its files arrive would go without them, so it waits for them.
+            FilledIconButton(onSend, IconButtonDefaults.shapes(), Modifier.size(56.dp), enabled = live && sending.none { it.problem == null && !it.held } && !(asking && draft.isNotEmpty())) {
                 Icon(painterResource(if (draft.isEmpty()) R.drawable.ic_key_enter else R.drawable.ic_send), if (draft.isEmpty()) "Send Return" else "Send")
             }
         }

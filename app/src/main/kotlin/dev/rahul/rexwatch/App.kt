@@ -47,6 +47,13 @@ class App : Application() {
     val watching = MutableStateFlow(false)
     /** The place a tapped notification asks for, such as a pane or the ports. */
     val goTo = MutableStateFlow<String?>(null)
+    /** What another app shared, until the person picks an agent for it. */
+    val shared = MutableStateFlow<Shared?>(null)
+    /** Shared text on its way to a pane's message field, by pane. */
+    val drafts = MutableStateFlow<Map<String, String>>(emptyMap())
+    val uploads by lazy { Uploads(this, main) { _rex.value } }
+    /** True while files are on their way: the connection stays up for them. */
+    private var uploading = false
     /** True while this phone forwards a port: the connection and the app stay up for it. */
     private var forwarding = false
     private var forwardsJob: Job? = null
@@ -58,6 +65,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         settings = Settings(this)
+        main.launch { uploads.all.collect { all -> val on = all.any { it.problem == null && !it.held }; if (on != uploading) { uploading = on; update() } } }
         connectTo(settings.server)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) { visible = true; update() }
@@ -70,6 +78,7 @@ class App : Application() {
 
     fun connectTo(server: String) {
         settings.server = server
+        uploads.cancelAll()
         forwardsJob?.cancel(); forwarding = false
         rexScope?.let { _rex.value?.forwards?.stopAllHere(); _rex.value?.stop(); it.cancel() }
         _rex.value = null
@@ -93,7 +102,7 @@ class App : Application() {
     private fun update() {
         closing?.cancel()
         val rex = _rex.value ?: return
-        if (visible || watching.value || forwarding) { rex.start(); rex.connection.retryNow() }
+        if (visible || watching.value || forwarding || uploading) { rex.start(); rex.connection.retryNow() }
         // A glance at another app should not cost a reconnect.
         else closing = main.launch { delay(30_000); rex.stop() }
     }

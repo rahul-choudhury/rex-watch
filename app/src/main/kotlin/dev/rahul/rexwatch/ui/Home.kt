@@ -95,8 +95,8 @@ fun HomeScreen(app: App, rex: Rex, onNew: () -> Unit, onSettings: () -> Unit, on
             icon = { Icon(painterResource(R.drawable.ic_delete), null) },
             title = { Text("Delete ${s.label}?") },
             text = { Text("${if (live == 1) "An agent is" else "$live agents are"} still running in it and will be stopped. You can undo this for about a minute.") },
-            confirmButton = { TextButton({ deleting = null; delete(s) }) { Text("Delete") } },
-            dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
+            confirmButton = { TextButton({ deleting = null; delete(s) }, ButtonDefaults.shapes()) { Text("Delete") } },
+            dismissButton = { TextButton({ deleting = null }, ButtonDefaults.shapes()) { Text("Cancel") } },
         )
     }
 }
@@ -151,15 +151,15 @@ fun HomeContent(
                     }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 actions = {
-                    IconButton(onPorts) { Icon(painterResource(R.drawable.ic_ports), "Ports") }
-                    IconButton(onSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
+                    IconButton(onPorts, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_ports), "Ports") }
+                    IconButton(onSettings, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
                 },
                 scrollBehavior = bar,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
             )
         },
         floatingActionButton = {
-            if (online) ExtendedFloatingActionButton(
+            if (online) SmallExtendedFloatingActionButton(
                 text = { Text("New session") }, icon = { Icon(painterResource(R.drawable.ic_add), null) },
                 onClick = onNew, expanded = !list.canScrollBackward,
             )
@@ -227,10 +227,7 @@ private fun SessionRow(s: Session, index: Int, count: Int, now: Instant, modifie
                 }
             },
         ) { Text(s.label, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text("Rename") }, { menu = false; onRename() }, leadingIcon = { Icon(painterResource(R.drawable.ic_edit), null) })
-            DropdownMenuItem({ Text("Delete") }, { menu = false; onDelete() }, leadingIcon = { Icon(painterResource(R.drawable.ic_delete), null) })
-        }
+        GroupedMenu(menu, { menu = false }, listOf(MenuAction("Rename", R.drawable.ic_edit, onClick = onRename), MenuAction("Delete", R.drawable.ic_delete, onClick = onDelete)))
     }
 }
 
@@ -246,13 +243,13 @@ private fun WatchRow(on: Boolean, flip: (Boolean) -> Unit, modifier: Modifier = 
 ) { Text("Alerts when an agent needs you") }
 
 @Composable
-private fun Offline(server: String, reason: String, onRetry: () -> Unit, modifier: Modifier = Modifier) = SegmentedListItem(
+internal fun Offline(server: String, reason: String, onRetry: () -> Unit, modifier: Modifier = Modifier) = SegmentedListItem(
     onClick = onRetry,
     shapes = ListItemDefaults.segmentedShapes(0, 1),
     modifier = modifier,
     colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
     leadingContent = { Icon(painterResource(R.drawable.ic_offline), null) },
-    trailingContent = { TextButton(onRetry) { Text("Retry") } },
+    trailingContent = { TextButton(onRetry, ButtonDefaults.shapes()) { Text("Retry") } },
     supportingContent = { Text("Check that Tailscale is on. ${reason.replaceFirstChar { it.uppercase() }}", maxLines = 3, overflow = TextOverflow.Ellipsis) },
 ) { Text("Can't reach $server") }
 
@@ -280,7 +277,7 @@ internal fun RenameDialog(s: Session, onDismiss: () -> Unit, onRename: (String) 
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (ok) onRename(name.trim()) }))
         },
-        confirmButton = { TextButton({ onRename(name.trim()) }, enabled = ok) { Text("Rename") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton({ onRename(name.trim()) }, ButtonDefaults.shapes(), enabled = ok) { Text("Rename") } },
+        dismissButton = { TextButton(onDismiss, ButtonDefaults.shapes()) { Text("Cancel") } },
     )
 }

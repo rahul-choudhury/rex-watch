@@ -66,7 +66,7 @@ fun SettingsContent(
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(if (first) "Connect to Rex" else "Settings") },
-                navigationIcon = { if (!first) IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "Back") } },
+                navigationIcon = { if (!first) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_back), "Back") } },
                 scrollBehavior = bar,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surfaceContainer, scrolledContainerColor = c.surfaceContainer),
             )
@@ -79,7 +79,7 @@ fun SettingsContent(
             Section("New sessions")
             Row(0, 1, R.drawable.ic_folder, "Project folders", roots.joinToString(", ").ifEmpty { "None yet" }) { editing = "roots" }
             Section("About")
-            Row(0, 2, R.drawable.ic_info, "Rex Watch", "Version $version. Talks only to your own server, over Tailscale.") {}
+            Row(0, 2, R.drawable.ic_info, "Rex Watch", "Version $version. Talks only to your own server, over Tailscale.")
             Row(1, 2, R.drawable.ic_licence, "Font licences", "Google Sans Flex and Google Sans Code, SIL Open Font License") { editing = "licence" }
         }
     }
@@ -91,7 +91,7 @@ fun SettingsContent(
         "licence" -> AlertDialog(
             onDismissRequest = { editing = null }, title = { Text("Font licences") },
             text = { Text(licence, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall) },
-            confirmButton = { TextButton({ editing = null }) { Text("Close") } },
+            confirmButton = { TextButton({ editing = null }, ButtonDefaults.shapes()) { Text("Close") } },
         )
     }
 }
@@ -108,7 +108,8 @@ private fun FirstRun(onServer: (String) -> Unit, modifier: Modifier) {
             supportingText = { Text("Its Tailscale address. Turn on the Tailscale app first.") },
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { if (ok) onServer(server) }))
-        Button({ onServer(server) }, Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 56.dp), enabled = ok) { Text("Connect") }
+        val tall = ButtonDefaults.MediumContainerHeight
+        Button({ onServer(server) }, ButtonDefaults.shapesFor(tall), Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = tall), enabled = ok) { Text("Connect", style = ButtonDefaults.textStyleFor(tall)) }
     }
 }
 
@@ -116,15 +117,18 @@ private fun FirstRun(onServer: (String) -> Unit, modifier: Modifier) {
 private fun Section(title: String) =
     Text(title, Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
 
+/** A setting to tap, or, without [onClick], something only to read, which doesn't answer a tap. */
 @Composable
-private fun Row(index: Int, count: Int, icon: Int, title: String, detail: String, onClick: () -> Unit) = SegmentedListItem(
-    onClick = onClick,
-    shapes = ListItemDefaults.segmentedShapes(index, count),
-    modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
-    colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceBright, supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-    leadingContent = { Icon(painterResource(icon), null) },
-    supportingContent = { Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-) { Text(title) }
+private fun Row(index: Int, count: Int, icon: Int, title: String, detail: String, onClick: (() -> Unit)? = null) {
+    val c = MaterialTheme.colorScheme
+    val shapes = ListItemDefaults.segmentedShapes(index, count)
+    val modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap)
+    val colors = ListItemDefaults.segmentedColors(containerColor = c.surfaceBright, supportingContentColor = c.onSurfaceVariant)
+    val leading = @Composable { Icon(painterResource(icon), null) }
+    val supporting = @Composable { Text(detail, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    if (onClick == null) SegmentedListItem(shapes = shapes, modifier = modifier, colors = colors, leadingContent = leading, supportingContent = supporting) { Text(title) }
+    else SegmentedListItem(onClick = onClick, shapes = shapes, modifier = modifier, colors = colors, leadingContent = leading, supportingContent = supporting) { Text(title) }
+}
 
 @Composable
 private fun EditDialog(title: String, initial: String, label: String, help: String, valid: (String) -> Boolean, single: Boolean, uri: Boolean, onDismiss: () -> Unit, onSave: (String) -> Unit) {
@@ -141,7 +145,7 @@ private fun EditDialog(title: String, initial: String, label: String, help: Stri
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = if (uri) KeyboardType.Uri else KeyboardType.Text, imeAction = if (single) ImeAction.Done else ImeAction.Default),
                 keyboardActions = KeyboardActions(onDone = { if (ok) onSave(value.trim()) }))
         },
-        confirmButton = { TextButton({ onSave(value.trim()) }, enabled = ok) { Text("Save") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton({ onSave(value.trim()) }, ButtonDefaults.shapes(), enabled = ok) { Text("Save") } },
+        dismissButton = { TextButton(onDismiss, ButtonDefaults.shapes()) { Text("Cancel") } },
     )
 }

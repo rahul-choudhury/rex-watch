@@ -16,6 +16,8 @@ object Sample {
 
     private fun session(id: String, label: String, vararg panes: Pane) = Session("session:$id", label, listOf(Tab("tab:$id", "1", panes.toList())))
 
+    val codexAsking = session("g", "api-server", pane("g1", "g", "codex", Activity.Blocked, "Run go test ./...", "permission", 1, "/home/opc/code/work/api-server"))
+
     val sessions = listOf(
         session("a", "rex-android", pane("a1", "a", "claude-code", Activity.Blocked, "Run ./gradlew :app:assembleDebug", "permission", 2, "/home/opc/code/personal/rex-android")),
         session("b", "api-server", pane("b1", "b", "codex", Activity.Failed, "3 tests failed in auth_test.go", minutes = 6, cwd = "/home/opc/code/work/api-server")),
