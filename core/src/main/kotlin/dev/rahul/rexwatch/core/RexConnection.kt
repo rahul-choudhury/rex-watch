@@ -47,6 +47,8 @@ class RexConnection(
     val baseUrl: String,
     private val scope: CoroutineScope,
     val http: OkHttpClient = defaultHttp(),
+    /** What other clients call this one, such as the phone's model. */
+    private val label: String? = null,
 ) {
     private val _state = MutableStateFlow<LinkState>(LinkState.Connecting)
     val state: StateFlow<LinkState> = _state
@@ -133,6 +135,7 @@ class RexConnection(
         reconnectToken?.let { put("reconnect_token", it) }
         putJsonObject("client") {
             put("kind", "app"); put("platform", "other"); put("name", "rex-android"); put("version", "0.1")
+            label?.takeIf { it.isNotBlank() }?.let { put("label", it.take(64)) }
         }
     }.toString()
 
@@ -193,9 +196,9 @@ class RexConnection(
             .pingInterval(45, TimeUnit.SECONDS)
             .build()
 
-        internal fun request(baseUrl: String, kind: String): Request = Request.Builder()
+        internal fun request(baseUrl: String, kind: String, protocol: String = if (kind == "control") "rex.control.v1" else "rex.data.terminal.v1"): Request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/api/$kind")
-            .header("Sec-WebSocket-Protocol", if (kind == "control") "rex.control.v1" else "rex.data.terminal.v1")
+            .header("Sec-WebSocket-Protocol", protocol)
             .build()
     }
 }

@@ -45,8 +45,11 @@ class App : Application() {
     private val _rex = MutableStateFlow<Rex?>(null)
     val rex: StateFlow<Rex?> = _rex
     val watching = MutableStateFlow(false)
-    /** The pane a tapped notification asks for. */
-    val openPane = MutableStateFlow<Pair<String, String>?>(null)
+    /** The place a tapped notification asks for, such as a pane or the ports. */
+    val goTo = MutableStateFlow<String?>(null)
+    /** True while this phone forwards a port: the connection and the app stay up for it. */
+    private var forwarding = false
+    private var forwardsJob: Job? = null
 
     private var rexScope: CoroutineScope? = null
     private var visible = false
@@ -67,11 +70,21 @@ class App : Application() {
 
     fun connectTo(server: String) {
         settings.server = server
-        rexScope?.let { _rex.value?.stop(); it.cancel() }
+        forwardsJob?.cancel(); forwarding = false
+        rexScope?.let { _rex.value?.forwards?.stopAllHere(); _rex.value?.stop(); it.cancel() }
         _rex.value = null
         if (server.isBlank()) return
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { rexScope = it }
-        _rex.value = Rex(RexConnection(server, scope), scope)
+        // Other devices list this phone by its model, as in "Pixel 9", rather than by an ID.
+        val rex = Rex(RexConnection(server, scope, label = android.os.Build.MODEL), scope)
+        _rex.value = rex
+        forwardsJob = main.launch {
+            rex.forwards.local.collect { all ->
+                val on = all.isNotEmpty()
+                if (on && !forwarding) ForwardService.start(this@App)
+                if (on != forwarding) { forwarding = on; update() }
+            }
+        }
         update()
     }
 
@@ -80,7 +93,7 @@ class App : Application() {
     private fun update() {
         closing?.cancel()
         val rex = _rex.value ?: return
-        if (visible || watching.value) { rex.start(); rex.connection.retryNow() }
+        if (visible || watching.value || forwarding) { rex.start(); rex.connection.retryNow() }
         // A glance at another app should not cost a reconnect.
         else closing = main.launch { delay(30_000); rex.stop() }
     }

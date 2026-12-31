@@ -138,8 +138,10 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
             }
         } finally {
             // Give the pane back so the desktop returns to its own size.
+            // Forwards in this session need the phone attached: give back only this terminal then.
             if (detachOnExit) withContext(NonCancellable) {
-                withTimeoutOrNull(3_000) { runCatching { rex.connection.call("session.detach", ids(false)) } }
+                val release = if (rex.forwards.holds(sessionId)) "session.disown_block" else "session.detach"
+                withTimeoutOrNull(3_000) { runCatching { rex.connection.call(release, ids(release == "session.disown_block")) } }
             }
         }
     }
@@ -256,27 +258,51 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
         })
     }
 
-    /** The raw screen and scrollback as the server draws it, in escape sequences. */
-    private suspend fun fetchVt(): String {
+    // How much of a shell's history to read. Each keystroke reads the screen again, so normally only
+    // the newest part comes, which is quick over a phone's network; the long history comes only
+    // while the person scrolls back through it.
+    @Volatile private var history = false
+    // The length of the whole output at the last read: when it's longer than a read takes, the
+    // start is fetched only for its mode switches, not in full only to be thrown away.
+    @Volatile private var lastTotal = 0
+    /** Bytes the last screen read brought from the server; for tests. */
+    internal val lastReadBytes = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Reads the shell's long history while [on], as when the person scrolls back; otherwise only the newest part. */
+    fun wantHistory(on: Boolean) {
+        if (history == on) return
+        history = on
+        if (on) dirty.trySend(Unit)
+    }
+
+    /** The raw screen and scrollback as the server draws it, in escape sequences: the newest [limit] bytes of it. */
+    private suspend fun fetchVt(limit: Int = if (history) READ_BYTES else LIVE_BYTES): String {
+        val headOnly = lastTotal > limit
         val first = rex.terminal(sessionId, paneId, "format", buildJsonObject {
-            put("format", "vt"); put("extra_cursor", true); put("extra_modes", true); put("max_bytes", READ_BYTES)
+            put("format", "vt"); put("extra_cursor", true); put("extra_modes", true); put("max_bytes", if (headOnly) HEAD_BYTES else limit)
         })
         val id = first.int("id")
         var text = first.str("content").orEmpty()
+        var bytes = text.length
+        lastTotal = first.int("total") ?: text.encodeToByteArray().size
         if (id != null) {
             // Longer than one read: the newest part is what matters, so take the end of it.
-            var offset = ((first.int("total") ?: 0) - READ_BYTES).coerceAtLeast(0)
+            val start = (lastTotal - limit).coerceAtLeast(0)
+            var offset = start
             val tail = StringBuilder()
             while (true) {
-                val part = rex.terminal(sessionId, paneId, "blob_read", buildJsonObject { put("id", id); put("offset", offset); put("max_bytes", READ_BYTES) })
+                val part = rex.terminal(sessionId, paneId, "blob_read", buildJsonObject { put("id", id); put("offset", offset); put("max_bytes", limit) })
                 val data = part.str("data").orEmpty()
-                tail.append(data)
+                tail.append(data); bytes += data.length
                 if ((part["eof"] as? JsonPrimitive)?.content == "true" || data.isEmpty()) break
                 offset += data.encodeToByteArray().size
             }
-            // Mode switches come first in the output, the cut line is dropped.
-            text = MODES.findAll(text.take(4_000)).joinToString("") { it.value } + tail.substring(tail.indexOf("\n") + 1)
+            // From the very start, the tail is all of it. Otherwise the mode switches come first in
+            // the output, and the line the cut fell in is dropped.
+            text = if (start == 0) tail.toString()
+                else MODES.findAll(text.take(HEAD_BYTES)).joinToString("") { it.value } + tail.substring(tail.indexOf("\n") + 1)
         }
+        lastReadBytes.set(bytes)
         return text
     }
 
@@ -304,7 +330,12 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
     suspend fun press(key: Key) = type(key.sequence(screen.value.applicationCursorKeys))
 
     internal companion object {
+        /** A read while scrolling back through a shell's history. */
         const val READ_BYTES = 200_000
+        /** A read of the newest output: a few screens of coloured text, enough to fill the phone's. */
+        const val LIVE_BYTES = 32_000
+        /** The start of a long output, read only for the mode switches it opens with. */
+        const val HEAD_BYTES = 4_000
 
         /**
          * Wheel notches as the program asked to hear them, placed mid-screen so it doesn't depend on

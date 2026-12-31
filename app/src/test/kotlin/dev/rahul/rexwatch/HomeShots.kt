@@ -11,6 +11,9 @@ import dev.rahul.rexwatch.core.ScreenParser
 import dev.rahul.rexwatch.ui.HomeContent
 import dev.rahul.rexwatch.ui.TerminalContent
 import dev.rahul.rexwatch.ui.NewTabSheet
+import dev.rahul.rexwatch.ui.PortsContent
+import dev.rahul.rexwatch.ui.PhoneForward
+import dev.rahul.rexwatch.core.*
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.rahul.rexwatch.ui.NewSessionContent
 import dev.rahul.rexwatch.ui.SettingsContent
@@ -64,6 +67,19 @@ class HomeShots {
     }
     @Test fun newTab() = sheetShot("new-tab-light", dark = false, starting = null)
     @Test fun newTabDark() = sheetShot("new-tab-dark", dark = true, starting = "codex")
+
+    private val mine = listOf(PhoneForward(LocalForward("block:f1", "session:a", "127.0.0.1", 5173, 5173), "rex-android", 2))
+    private val others = listOf(
+        Forward("block:f2", "session:b", "api-server", true, "127.0.0.1:8080", "127.0.0.1:8080", "studio", false, 1),
+        Forward("block:f3", "session:e", "infra", true, "127.0.0.1:9090", "127.0.0.1:9090", null, false, 0),
+    )
+    private val listening = listOf(
+        OpenPort("session:b", "api-server", "block:b1", 8080, "127.0.0.1", "go"),
+        OpenPort("session:d", "blog", "block:d1", 4000, "127.0.0.1", "hugo"),
+    )
+    @Test fun ports() = shot("ports-light") { PortsContent("dev-box-rex", LinkState.Online, mine, others, listening, busy = setOf("session:d 4000")) }
+    @Test fun portsDark() = shot("ports-dark", dark = true) { PortsContent("dev-box-rex", LinkState.Online, mine, others, listening) }
+    @Test fun portsEmpty() = shot("ports-empty") { PortsContent("dev-box-rex", LinkState.Online, emptyList(), emptyList(), emptyList()) }
 
     private val projects = listOf("/home/opc/code/personal/rex-android", "/home/opc/code/personal/blog", "/home/opc/code/work/api-server", "/home/opc/code/work/infra", "/home/opc/code/work/web")
     @Test fun newSession() = shot("new-light") { NewSessionContent("claude", "", projects, starting = null) }

@@ -24,6 +24,8 @@ import kotlinx.coroutines.coroutineScope
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -84,7 +86,11 @@ private val Ink = Color(0xFFE1E3E3)
 private sealed class KeyCap(val key: Key, val label: String) {
     class Glyph(key: Key, label: String, val icon: Int) : KeyCap(key, label)
     class Word(key: Key, label: String, val word: String) : KeyCap(key, label)
+    /** Held down, it presses again and again, as on a keyboard. Only keys where that is wanted. */
+    val repeats: Boolean get() = key in REPEATING
 }
+
+private val REPEATING = setOf(Key.Backspace, Key.Up, Key.Down, Key.Left, Key.Right)
 
 private val KEYS = listOf(
     KeyCap.Word(Key.Escape, "Escape", "Esc"),
@@ -143,7 +149,7 @@ fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Un
                 rex.closeTab(sessionId, tab.id)
                 onPane(next.id)
             } catch (e: IOException) { snack.showSnackbar("Couldn't close the tab. ${e.message ?: "Try again."}"); return@launch }
-            if (snack.showSnackbar("Closed ${tabName(tab)}", "Undo", withDismissAction = false, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+            if (snack.showSnackbar("Closed ${tabName(tab)}", "Undo", withDismissAction = false, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 try { rex.undoClose(); onPane(back) }
                 catch (e: IOException) { snack.showSnackbar("Couldn't bring it back. ${e.message ?: "It may be gone for good."}") }
             }
@@ -156,7 +162,7 @@ fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Un
         draft = draft, onDraft = { draft = it },
         onSend = { val text = draft; attempt { pane.submit(text); draft = "" } },
         onKey = { attempt { pane.press(it) } },
-        onFit = pane::fit, onWheel = pane::wheel, onBack = onBack, onPane = onPane, onRename = { renaming = true },
+        onFit = pane::fit, onWheel = pane::wheel, onHistory = pane::wantHistory, onBack = onBack, onPane = onPane, onRename = { renaming = true },
         onNewTab = { addingTab = true },
         onCloseTab = {
             val tab = session?.tabs?.firstOrNull { t -> t.panes.any { it.id == paneId } }
@@ -214,6 +220,8 @@ fun TerminalContent(
     onKey: (Key) -> Unit = {},
     onFit: (Int, Int) -> Unit = { _, _ -> },
     onWheel: (Int) -> Unit = {},
+    /** Whether the person is scrolling back through a shell's history, which then has to be read in full. */
+    onHistory: (Boolean) -> Unit = {},
     onBack: () -> Unit = {},
     onPane: (String) -> Unit = {},
     onRename: () -> Unit = {},
@@ -293,6 +301,7 @@ fun TerminalContent(
                     if (id == paneId) onFit else { _, _ -> }, if (id == paneId) onWheel else { _ -> },
                     Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(20.dp)),
                     wider = if (id == paneId) sizedElsewhere else null,
+                    onHistory = if (id == paneId) onHistory else { _ -> },
                 )
             }
         }
@@ -354,10 +363,11 @@ private fun Composer(here: Pane?, draft: String, live: Boolean, onDraft: (String
     Column(Modifier.background(c.surfaceContainer).navigationBarsPadding().imePadding()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
             KEYS.forEach { cap ->
-                val press = { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); onKey(cap.key) }
+                val source = remember { MutableInteractionSource() }
+                val tap = if (cap.repeats) rememberHoldToRepeat(source) { onKey(cap.key) } else ({ haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); onKey(cap.key) })
                 when (cap) {
-                    is KeyCap.Glyph -> FilledTonalIconButton(press, Modifier.size(48.dp), enabled = live) { Icon(painterResource(cap.icon), cap.label) }
-                    is KeyCap.Word -> FilledTonalButton(press, Modifier.height(48.dp), enabled = live, contentPadding = PaddingValues(horizontal = 16.dp)) { Text(cap.word) }
+                    is KeyCap.Glyph -> FilledTonalIconButton(tap, Modifier.size(48.dp), enabled = live, interactionSource = source) { Icon(painterResource(cap.icon), cap.label) }
+                    is KeyCap.Word -> FilledTonalButton(tap, Modifier.height(48.dp), enabled = live, contentPadding = PaddingValues(horizontal = 16.dp), interactionSource = source) { Text(cap.word) }
                 }
             }
         }
@@ -384,10 +394,48 @@ private fun Composer(here: Pane?, draft: String, live: Boolean, onDraft: (String
     }
 }
 
+/**
+ * A key that repeats while held, as on a keyboard. A tap presses it once, on release, as any
+ * button does. Held past the keyboard's own delay, it presses at once and then again and again,
+ * faster the longer it is held, until let go; letting go then sends nothing more. A press that
+ * turns into scrolling the key row is cancelled, and sends nothing. Returns the button's onClick.
+ */
+@Composable
+private fun rememberHoldToRepeat(source: MutableInteractionSource, press: () -> Unit): () -> Unit {
+    val haptics = LocalHapticFeedback.current
+    val current by rememberUpdatedState(press)
+    // Set while a hold has been repeating, so the click that ends it isn't one press more.
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(source) {
+        var repeating: Job? = null
+        source.interactions.collect { i ->
+            when (i) {
+                is PressInteraction.Press -> {
+                    repeating?.cancel()
+                    held = false
+                    repeating = launch {
+                        delay(REPEAT_AFTER_MS)
+                        held = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        var gap = REPEAT_FIRST_GAP_MS
+                        while (true) { current(); delay(gap); gap = (gap * 0.85).toLong().coerceAtLeast(REPEAT_FASTEST_GAP_MS) }
+                    }
+                }
+                is PressInteraction.Release, is PressInteraction.Cancel -> repeating?.cancel()
+            }
+        }
+    }
+    return { if (held) held = false else { haptics.performHapticFeedback(HapticFeedbackType.KeyboardTap); current() } }
+}
+
+private const val REPEAT_AFTER_MS = 400L
+private const val REPEAT_FIRST_GAP_MS = 90L
+private const val REPEAT_FASTEST_GAP_MS = 35L
+
 @Composable
 private fun ScreenView(
     screen: Screen, size: Float, onSize: (Float) -> Unit, onFit: (Int, Int) -> Unit, onWheel: (Int) -> Unit,
-    modifier: Modifier = Modifier, wider: Int? = null,
+    modifier: Modifier = Modifier, wider: Int? = null, onHistory: (Boolean) -> Unit = {},
 ) {
     val style = TextStyle(color = Ink, fontFamily = GoogleSansCode, fontSize = size.sp, lineHeight = (size * 1.32f).sp)
     val measurer = rememberTextMeasurer(cacheSize = 0)
@@ -422,6 +470,15 @@ private fun ScreenView(
             snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (moving, more) -> if (moving) follow = !more else if (!more) follow = true }
         }
         LaunchedEffect(screen, follow, constraints.maxHeight) { if (follow && screen.lines.isNotEmpty()) list.scrollToItem(screen.lines.lastIndex, Int.MAX_VALUE / 2) }
+        // Scrolled back from the newest output: the shell's long history is read, and arrives above
+        // what is on screen. Keep the person's place: move by the lines that came in above it.
+        LaunchedEffect(follow, wheel) { onHistory(!follow && !wheel) }
+        var before by remember { mutableStateOf(screen) }
+        LaunchedEffect(screen) {
+            val old = before; before = screen
+            val grew = screen.lines.size - old.lines.size
+            if (!follow && grew > 0 && sameEnd(old, screen)) list.scrollToItem(list.firstVisibleItemIndex + grew, list.firstVisibleItemScrollOffset)
+        }
 
         val lineHeight = with(density) { drawCell.height.toDp() }
         LazyColumn(
@@ -439,6 +496,12 @@ private fun ScreenView(
             Icon(painterResource(R.drawable.ic_down), "Jump to the latest output")
         }
     }
+}
+
+/** Whether two reads of a screen end with the same lines, so that one only has more history above. */
+private fun sameEnd(a: Screen, b: Screen): Boolean {
+    val n = minOf(5, a.lines.size)
+    return n > 0 && (1..n).all { a.lineText(a.lines.size - it) == b.lineText(b.lines.size - it) }
 }
 
 /** Whether the terminal face has a glyph; anything else comes from a fallback font of another width. */

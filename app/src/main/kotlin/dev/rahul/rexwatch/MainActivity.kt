@@ -18,7 +18,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
 
     private fun take(intent: Intent) {
+        val app = application as App
+        // Only the ports screen: other apps can send this activity extras too.
+        if (intent.getStringExtra("place") == "ports") { app.goTo.value = "ports"; return }
         val session = intent.getStringExtra("session") ?: return
-        (application as App).openPane.value = session to (intent.getStringExtra("pane") ?: return)
+        app.goTo.value = "pane $session ${intent.getStringExtra("pane") ?: return}"
     }
 }

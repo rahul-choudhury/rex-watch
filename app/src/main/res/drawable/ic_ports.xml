@@ -1,0 +1,5 @@
+<!-- Two arrows passing each other: a connection carried both ways. Drawn for Rex Watch. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24" android:tint="?android:attr/colorControlNormal">
+    <path android:strokeColor="@android:color/white" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M4,8.5H18.5M15,5L18.5,8.5L15,12M20,15.5H5.5M9,12L5.5,15.5L9,19" />
+</vector>

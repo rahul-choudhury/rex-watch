@@ -49,6 +49,9 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
 
     private var collecting = false
 
+    /** Forwarded ports: this phone's, and everyone's to list and close. */
+    val forwards = Forwards(this, scope)
+
     /** Connects, or connects again after [stop]. What was loaded stays on screen meanwhile. */
     fun start() {
         if (!collecting) { collecting = true; scope.launch { connection.events.collect(::onEvent) } }
@@ -59,6 +62,7 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
 
     suspend fun load() {
         val listed = connection.call("session.attach_all", buildJsonObject { put("event_scope", "all") }).list("sessions")
+        forwards.reclaim()
         val loaded = coroutineScope { listed.map { s -> async { readSession(s.str("session_id")!!) } }.awaitAll() }.filterNotNull()
         val before = _sessions.value
         _sessions.value = loaded
@@ -107,7 +111,9 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
     private suspend fun onEvent(e: RexEvent) {
         when (e.type) {
             "session_created" -> refresh(e.payload.obj("session")?.str("session_id") ?: return)
-            "session_destroyed" -> _sessions.update { all -> all?.filterNot { it.id == e.sessionId } }
+            "session_destroyed" -> { _sessions.update { all -> all?.filterNot { it.id == e.sessionId } }; e.sessionId?.let(forwards::stopSession) }
+            // Another client may close one of this phone's forwards.
+            "block_closed" -> e.payload.str("block_id")?.let(forwards::stopHere)
             "session_moved" -> try { reorder() } catch (_: IOException) {}
             "session_view_changed", "session_label_changed" -> refresh(e.sessionId ?: return)
             "block_event" -> onPaneEvent(e)

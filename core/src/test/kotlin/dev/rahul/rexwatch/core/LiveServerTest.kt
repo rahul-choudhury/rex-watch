@@ -66,6 +66,75 @@ class LiveServerTest {
         rex.delete(first.sessionId)
     }
 
+    /** A server here that reads until the other side is done, then answers with what it got, reversed. */
+    private fun reverser(): java.net.ServerSocket = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")).also { server ->
+        Thread {
+            while (!server.isClosed) {
+                val c = try { server.accept() } catch (_: java.io.IOException) { break }
+                Thread { c.use { val got = it.getInputStream().readBytes(); it.getOutputStream().write(got.reversedArray()); it.shutdownOutput() } }.start()
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** Through a forward and back: 2 MiB each way, with each side saying when it is done. */
+    @Test fun forwardCarriesBytesBothWays() = live { rex ->
+        val target = reverser()
+        val pane = rex.create("fwd", Launch("/tmp"))
+        try {
+            val f = rex.forwards.open(pane.sessionId, "127.0.0.1", target.localPort)
+            val sent = ByteArray(2 shl 20).also { java.util.Random(7).nextBytes(it) }
+            repeat(3) {
+                val back = withContext(Dispatchers.IO) {
+                    java.net.Socket("127.0.0.1", f.localPort).use { s ->
+                        Thread { s.getOutputStream().write(sent); s.shutdownOutput() }.start()
+                        s.getInputStream().readBytes()
+                    }
+                }
+                assertContentEquals(sent.reversedArray(), back)
+            }
+            val listed = rex.forwards.all().single { it.id == f.id }
+            assertTrue(listed.mine && listed.dial)
+            assertEquals("127.0.0.1:${target.localPort}", listed.target)
+            assertEquals("127.0.0.1:${f.localPort}", listed.listen)
+
+            // Opening and leaving a terminal in the same session must not take the forward away.
+            val term = LivePane(rex, pane.sessionId, pane.id).apply { fit(48, 20) }
+            val job = launch { term.run() }
+            withTimeout(10.seconds) { term.screen.first { it.lines.any { l -> l.isNotEmpty() } } }
+            job.cancelAndJoin()
+            val again = withContext(Dispatchers.IO) {
+                java.net.Socket("127.0.0.1", f.localPort).use { s -> s.getOutputStream().write("abc".toByteArray()); s.shutdownOutput(); s.getInputStream().readBytes() }
+            }
+            assertEquals("cba", String(again))
+            assertTrue(rex.forwards.all().single { it.id == f.id }.mine)
+
+            rex.forwards.close(f.sessionId, f.id)
+            assertTrue(rex.forwards.local.value.none { it.id == f.id })
+            assertTrue(rex.forwards.all().none { it.id == f.id })
+            assertFails { java.net.Socket("127.0.0.1", f.localPort).close() }
+        } finally { target.close(); rex.delete(pane.sessionId) }
+    }
+
+    /** A port a program in a terminal listens on shows up, ready to forward. */
+    @Test fun findsListeningPorts() = live { rex ->
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val pane = rex.create("ports", Launch("/tmp", "python3 -m http.server $port --bind 127.0.0.1"))
+        try {
+            rex.until { l -> l.any { it.id == pane.sessionId } }
+            val found = withTimeout(20.seconds) {
+                var hit: OpenPort? = null
+                while (hit == null) { hit = rex.forwards.openPorts().firstOrNull { it.port == port }; if (hit == null) delay(500) }
+                hit
+            }
+            assertEquals(pane.sessionId, found.sessionId)
+            assertEquals("127.0.0.1", found.address)
+            val f = rex.forwards.open(found.sessionId, found.address, found.port)
+            val page = withContext(Dispatchers.IO) { java.net.URL(f.url + "/").readText() }
+            assertTrue("Directory listing" in page, page.take(200))
+            rex.forwards.close(f.sessionId, f.id)
+        } finally { rex.delete(pane.sessionId) }
+    }
+
     @Test fun deleteCanBeUndone() = live { rex ->
         val pane = rex.create("oops", Launch("/tmp"))
         rex.delete(pane.sessionId)
@@ -97,6 +166,36 @@ class LiveServerTest {
         assertTrue(s.lines.size > 500, "kept ${s.lines.size}")
         val at = s.cursorLine!!
         assertTrue(at in s.lines.indices && at > s.lines.size - 31, "cursor $at of ${s.lines.size}")
+        job.cancelAndJoin(); rex.delete(pane.sessionId)
+    }
+
+    /** Each keystroke reads only the newest output; the long history comes when scrolling back. */
+    @Test fun shellReadsStaySmallUntilScrollingBack() = live { rex ->
+        val pane = rex.create("small", Launch("/tmp"))
+        val live = LivePane(rex, pane.sessionId, pane.id); live.fit(60, 30)
+        val job = launch { live.run() }
+        withTimeout(10.seconds) { live.screen.first { it.lines.any { l -> l.isNotEmpty() } } }
+        live.submit("seq -f 'line number %.0f of many' 1 30000; echo fin")
+        withTimeout(20.seconds) { live.screen.first { s -> s.lines.indices.any { s.lineText(it).trim() == "fin" } } }
+        // A keystroke, as when typing the next command: its read must be the small one.
+        live.type("e")
+        // Only the text before the cursor: a shell may suggest the rest of a command after it.
+        val typed = withTimeout(10.seconds) { live.screen.first { s -> s.cursorLine?.let { s.lineText(it).take(s.cursorColumn ?: 0).trimEnd().endsWith("e") } == true } }
+        val small = live.lastReadBytes.get()
+        println("READ live: ${typed.lines.size} lines, $small bytes")
+        assertTrue(small < LivePane.LIVE_BYTES + LivePane.HEAD_BYTES + 2_000, "a live read took $small bytes")
+        assertTrue(typed.lines.size >= 30, "a live read must still fill the screen, got ${typed.lines.size} lines")
+
+        live.wantHistory(true)
+        val long = withTimeout(10.seconds) { live.screen.first { it.lines.size > typed.lines.size * 3 } }
+        println("READ history: ${long.lines.size} lines, ${live.lastReadBytes.get()} bytes")
+        val at = long.cursorLine!!
+        assertTrue(at > long.lines.size - 31, "cursor $at of ${long.lines.size}")
+
+        live.wantHistory(false)
+        live.press(Key.Backspace)
+        withTimeout(10.seconds) { live.screen.first { it.lines.size < long.lines.size / 2 } }
+        assertTrue(live.lastReadBytes.get() < LivePane.LIVE_BYTES + LivePane.HEAD_BYTES + 2_000)
         job.cancelAndJoin(); rex.delete(pane.sessionId)
     }
 

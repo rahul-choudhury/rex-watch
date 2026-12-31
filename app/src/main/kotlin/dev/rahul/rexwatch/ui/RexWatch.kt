@@ -28,7 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rahul.rexwatch.App
 import kotlinx.coroutines.CancellationException
 
-/** Where the person is, as a string so it survives the process: home, new, settings, or a pane. */
+/** Where the person is, as a string so it survives the process: home, new, settings, ports, or a pane. */
 private fun depth(place: String) = if (place == "home") 0 else 1
 
 @Composable
@@ -36,8 +36,8 @@ fun RexWatch(app: App) {
     RexTheme {
         val rex by app.rex.collectAsStateWithLifecycle()
         var place by rememberSaveable { mutableStateOf("home") }
-        val asked by app.openPane.collectAsStateWithLifecycle()
-        LaunchedEffect(asked) { asked?.let { (s, p) -> place = "pane $s $p"; app.openPane.value = null } }
+        val asked by app.goTo.collectAsStateWithLifecycle()
+        LaunchedEffect(asked) { asked?.let { place = it; app.goTo.value = null } }
 
         var pull by remember { mutableFloatStateOf(0f) }
         PredictiveBackHandler(enabled = place != "home" && rex != null) { progress ->
@@ -61,11 +61,12 @@ fun RexWatch(app: App) {
                     when {
                         at == "new" -> NewSessionScreen(app, live, onBack = { go("home") }) { go("pane ${it.sessionId} ${it.id}") }
                         at == "settings" -> SettingsScreen(app, first = false) { go("home") }
+                        at == "ports" -> PortsScreen(live) { go("home") }
                         at.startsWith("pane ") -> {
                             val (_, session, pane) = at.split(' ')
                             TerminalScreen(live, session, pane, onBack = { go("home") }, onPane = { go("pane $session $it") })
                         }
-                        else -> HomeScreen(app, live, onNew = { go("new") }, onSettings = { go("settings") }) { go("pane ${it.sessionId} ${it.id}") }
+                        else -> HomeScreen(app, live, onNew = { go("new") }, onSettings = { go("settings") }, onPorts = { go("ports") }) { go("pane ${it.sessionId} ${it.id}") }
                     }
                 }
             }

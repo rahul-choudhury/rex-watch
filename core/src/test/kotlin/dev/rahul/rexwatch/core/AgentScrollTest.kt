@@ -73,4 +73,35 @@ class AgentScrollTest {
             } finally { rex.connection.stop(); scope.cancel() }
         }
     }
+
+    /** New tab, as the phone does it: each agent, in the folder of the pane on show, really starts. */
+    @Test fun newTabStartsEachAgent() {
+        assumeTrue(url.startsWith("http://127.0.0.1:") && labels.isNotEmpty())
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val rex = Rex(RexConnection(url, scope), scope)
+            try {
+                rex.start()
+                withTimeout(30.seconds) { rex.link.first { it is LinkState.Online } }
+                val session = withTimeout(10.seconds) { rex.sessions.first { it != null }!! }.first { it.label == labels.first() }
+                val folder = session.panes.first().cwd
+                val failures = ArrayList<String>()
+                // Each agent draws its name once it has started. Rex names the wrapper that starts it,
+                // sh, as the foreground program, so the screen is what shows the agent is there.
+                val marks = mapOf("claude" to "Claude Code", "codex" to "Codex", "pi" to "Pi ")
+                for ((agent, mark) in marks) {
+                    val pane = rex.addTab(session.id, Launch(folder, agent))
+                    suspend fun text() = rex.terminal(session.id, pane.id, "format", buildJsonObject { put("format", "text") })["content"]!!.jsonPrimitive.content
+                    val drawn = withTimeoutOrNull(30.seconds) { while (mark !in text()) delay(500); true } ?: false
+                    val seen = rex.sessions.value?.firstOrNull { it.id == session.id }?.panes?.firstOrNull { it.id == pane.id }
+                    println("NEWTAB $agent drawn=$drawn cwd=${seen?.cwd}")
+                    if (!drawn) failures += "$agent: never drew '$mark' in the new tab"
+                    else if (seen?.cwd != folder) failures += "$agent: started in ${seen?.cwd}, not $folder"
+                    rex.sessions.value?.firstOrNull { it.id == session.id }?.tabs?.firstOrNull { t -> t.panes.any { it.id == pane.id } }
+                        ?.let { rex.closeTab(session.id, it.id) }
+                }
+                assertTrue(failures.isEmpty(), failures.joinToString("; "))
+            } finally { rex.connection.stop(); scope.cancel() }
+        }
+    }
 }

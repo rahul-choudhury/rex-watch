@@ -60,7 +60,7 @@ private fun groupOf(a: Activity) = when (a) {
 fun serverName(url: String) = url.substringAfter("://").substringBefore('/').substringBefore(':').substringBefore('.')
 
 @Composable
-fun HomeScreen(app: App, rex: Rex, onNew: () -> Unit, onSettings: () -> Unit, onOpen: (Pane) -> Unit) {
+fun HomeScreen(app: App, rex: Rex, onNew: () -> Unit, onSettings: () -> Unit, onPorts: () -> Unit = {}, onOpen: (Pane) -> Unit) {
     val sessions by rex.sessions.collectAsStateWithLifecycle()
     val link by rex.link.collectAsStateWithLifecycle()
     val watching by app.watching.collectAsStateWithLifecycle()
@@ -75,13 +75,13 @@ fun HomeScreen(app: App, rex: Rex, onNew: () -> Unit, onSettings: () -> Unit, on
     }
     fun delete(s: Session) = attempt {
         rex.delete(s.id)
-        if (snack.showSnackbar("Deleted ${s.label}", "Undo", withDismissAction = false, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) rex.undoClose()
+        if (snack.showSnackbar("Deleted ${s.label}", "Undo", withDismissAction = false, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) rex.undoClose()
     }
 
     HomeContent(
         server = serverName(rex.connection.baseUrl), link = link, sessions = sessions, watching = watching, now = now, snack = snack,
         onWatch = rememberWatchToggle(),
-        onRetry = { rex.connection.retryNow() }, onNew = onNew, onSettings = onSettings, onOpen = onOpen,
+        onRetry = { rex.connection.retryNow() }, onNew = onNew, onSettings = onSettings, onPorts = onPorts, onOpen = onOpen,
         onRename = { renaming = it },
         // Asking first only when something is still running in it; otherwise Undo is enough.
         onDelete = { s -> if (s.panes.any { it.activity == Activity.Working || it.activity == Activity.Blocked }) deleting = s else delete(s) },
@@ -129,6 +129,7 @@ fun HomeContent(
     onRetry: () -> Unit = {},
     onNew: () -> Unit = {},
     onSettings: () -> Unit = {},
+    onPorts: () -> Unit = {},
     onOpen: (Pane) -> Unit = {},
     onRename: (Session) -> Unit = {},
     onDelete: (Session) -> Unit = {},
@@ -149,7 +150,10 @@ fun HomeContent(
                         is LinkState.Offline -> "Offline"
                     }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
-                actions = { IconButton(onSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") } },
+                actions = {
+                    IconButton(onPorts) { Icon(painterResource(R.drawable.ic_ports), "Ports") }
+                    IconButton(onSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
+                },
                 scrollBehavior = bar,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
             )

@@ -79,7 +79,7 @@ one. If a screen needs something Material lacks, make it look like Material made
 ## Screens
 
 **Home (`ui/Home.kt`).** A `LargeFlexibleTopAppBar` "Sessions", with the server and link state
-as subtitle, and Settings. Groups in order: Needs you, then the alerts switch, then Working,
+as subtitle, then Ports and Settings. Groups in order: Needs you, then the alerts switch, then Working,
 Finished, Quiet. Group headers are `titleSmallEmphasized` in primary. Each session row shows its
 state mark, its name, one plain sentence about its lead agent ("Claude needs your approval"),
 what the agent said, and how long ago ("4 min"). An extended FAB "New session" sits bottom-right.
@@ -93,16 +93,22 @@ Offline shows a row naming the server, with Retry, and suggests checking Tailsca
   Codex, pi and Shell. Tapping one opens the tab there and switches to it. While it starts, a wavy
   progress bar shows above the list, and the sheet stays open until the tab is there.
 - **Close tab**, in the same menu when the session has more than one tab (closing the last is
-  Delete, on Home). It moves to the tab beside it and offers Undo for about a minute, like Delete.
+  Delete, on Home). It moves to the tab beside it and shows a short snackbar (4 s) with Undo.
   It asks first only when an agent is working or waiting in the tab, or the tab holds several panes.
   Undo lasts only while the phone stays attached to the session, so the pane being closed doesn't
   detach as it goes (`LivePane.keepAttached`).
 - The terminal panel, then a row of key buttons (48 dp, filled tonal), then the message field
   and the send button.
+- Backspace and the arrows repeat while held, as on a keyboard: a tap presses once, a hold past
+  400 ms presses again and again, speeding up, until let go. Esc, Return, Ctrl C, Tab and Shift
+  Tab never repeat. A press that becomes a scroll of the key row sends nothing.
 - The terminal is always dark: `Paper #111416`, `Ink #E1E3E3`, with its own 16-colour palette in
   `ScreenParser.palette`. The program's colours show as the program meant them.
 - Text is drawn on an exact cell grid at 12.5 sp, line height 1.32, and pinch zooms from 8 to 22 sp.
 - Glyphs the font lacks are centred in their cells.
+- **A shell's history is read when wanted.** Each keystroke reads only the newest 32 KB of a shell's
+  screen, so typing stays quick over a phone's network; scrolling back reads the long history
+  (200 KB), which arrives above without moving the view.
 - **Sharing the size with the desktop:** a terminal has one size, set by whichever client owns it.
   The phone takes it when a pane opens and gives it back on leaving. When the desktop takes it
   back, the phone doesn't fight: it shrinks the wider screen to fit its width on an exact grid,
@@ -112,6 +118,24 @@ Offline shows a row naming the server, with Retry, and suggests checking Tailsca
 **New session (`ui/NewSession.kt`).** A connected toggle-button row (Claude, Codex, pi, Shell),
 a search field, then a segmented list of projects. While a session starts, a wavy linear progress
 indicator shows. The screen stays at full colour, without disabled greying.
+
+**Ports (`ui/Ports.kt`).** Port forwarding, like the Mac client's: a port on the server opens
+on the phone as `localhost:<port>`, in the phone's own browser. A `LargeFlexibleTopAppBar`
+"Ports", then three groups, each left out when empty:
+- **On this phone:** this phone's forwards, in primary container so they stand out. Tap to open in
+  the browser; the cross stops it at once, without asking, since it's yours and quick to redo.
+- **Listening on <server>:** ports that programs in your sessions listen on, such as an agent's dev
+  server, with the program and session. Tap to forward; a snackbar offers Open. The phone uses the
+  same port number when it's free, so links that name the port still work.
+- **From other devices:** everyone else's forwards, by the device's name ("studio"). Stopping one
+  asks first, because it cuts off that device. Ones whose device has gone ("Not in use") stop
+  without asking.
+
+An extended FAB "Forward a port" takes a port, or a host and port the server can reach. A forward
+is a tunnel block in a session: the found port's session, or the first session for a typed one.
+While the phone forwards anything, a quiet ongoing notification ("Forwarding 1 port", with Stop
+all) keeps the app running so the browser can reach it from the background (`ForwardService`).
+Other devices list the phone by its model, such as "Pixel 9".
 
 **Settings (`ui/SettingsScreen.kt`).** `LargeFlexibleTopAppBar`, then sections Server, New
 sessions and About, with edits in dialogs. First run is a single "Connect to Rex" screen.
@@ -135,6 +159,9 @@ sessions and About, with edits in dialogs. First run is a single "Connect to Rex
 - Agent names as people say them: Claude, Codex, pi, Shell (`agentName`).
 - Errors say what happened and what to do: "Can't reach dev-box-rex. Check that Tailscale is on."
 - Destructive actions confirm, and say what is lost and whether it can be undone.
+- Snackbars are short (`SnackbarDuration.Short`, 4 s), even with Undo or Open: they report, then get
+  out of the way. Never `Long`, and give an explicit duration to any with an action, whose default
+  is to stay until dismissed.
 
 ## Icon
 

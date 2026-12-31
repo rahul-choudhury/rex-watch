@@ -23,5 +23,8 @@
         <service android:name=".WatchService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Stays connected to the owner's own Rex server to say when an agent needs them." />
         </service>
+        <service android:name=".ForwardService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Relays ports the owner forwards from their own Rex server, so their browser can reach them." />
+        </service>
     </application>
 </manifest>
