@@ -97,7 +97,22 @@ as subtitle, then Ports and Settings. Only sessions live here: no
 settings or switches. Groups in order: Needs you, Working, Finished, Quiet. Group headers are `titleSmallEmphasized` in primary. Each session row shows its
 state mark, its name, one plain sentence about its lead agent ("Claude needs your approval"),
 what the agent said, and how long ago ("4 min"). An extended FAB "New session" sits bottom-right.
-Offline shows a row naming the server, with Retry, and suggests checking Tailscale.
+
+**Not connected (`ui/Disconnected.kt`).** When the server can't be reached, Home, Ports and Send to
+show this in place of their content. Nothing loaded earlier stays up, because it would pass for live.
+- **The way to the server is drawn**: This phone, Tailscale, the server. Stops that work are primary
+  circles with a tick, the one that breaks is the tertiary cookie with a cross, and those past it are
+  grey. Tailscale is left out when the server isn't on a tailnet.
+- **One heading says what is wrong, and the main button fixes it:** "You're offline" (Internet
+  settings), "Tailscale is off" (Open Tailscale), "dev-box-rex isn't answering" (Try again). Android
+  says only that some VPN is on, not whose, so with another VPN on it says the server isn't answering.
+- **It comes and goes by itself.** A drop gets 2.5 s to mend before the list goes, unless the phone
+  already knows there is no way through. Then it stays through the app's own retries, without
+  flickering. Only a retry the person asks for shows, as "Trying…" with dots running to the break.
+- A first or slow connection shows the `LoadingIndicator`, not this: nothing has failed yet.
+- The top bar says "Not connected" and keeps Settings; Ports and New session go.
+- A change of network tests the open connection, since one that died with Tailscale still looks open.
+- An open terminal keeps its text and the draft, and says "Offline, reconnecting" in its bar.
 
 **Terminal (`ui/Terminal.kt`).**
 - A plain top bar with the session name, and the state in words as its subtitle.
@@ -197,7 +212,7 @@ ongoing notification, does. First run is a single "Connect to Rex" screen.
 - Plain sentences about the agent, in the user's terms: "Codex hit an error", "Claude has a
   question". Not Rex's internal states.
 - Agent names as people say them: Claude, Codex, pi, Shell (`agentName`).
-- Errors say what happened and what to do: "Can't reach dev-box-rex. Check that Tailscale is on."
+- Errors say what happened and what to do: "Tailscale is off", with Open Tailscale.
 - Destructive actions confirm, and say what is lost and whether it can be undone.
 - Snackbars are short (`SnackbarDuration.Short`, 4 s), even with Undo or Open: they report, then get
   out of the way. Never `Long`, and give an explicit duration to any with an action, whose default

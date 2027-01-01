@@ -5,7 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
-import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -48,6 +48,15 @@ class Settings(context: Context) {
     }
 }
 
+/** What the phone is on. [vpn] is any VPN: Android doesn't say whose. */
+data class Network(val internet: Boolean, val vpn: Boolean) {
+    companion object {
+        private val WAYS = listOf(NetworkCapabilities.TRANSPORT_WIFI, NetworkCapabilities.TRANSPORT_CELLULAR, NetworkCapabilities.TRANSPORT_ETHERNET, NetworkCapabilities.TRANSPORT_BLUETOOTH, NetworkCapabilities.TRANSPORT_USB)
+        /** A VPN stays up with nothing under it, such as in flight mode, and lists what it runs over when there is. */
+        fun of(c: NetworkCapabilities?) = Network(c != null && WAYS.any(c::hasTransport), c?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true)
+    }
+}
+
 /** Owns the one connection. It is open while the app is on screen, or while Watch is on. */
 class App : Application() {
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -57,6 +66,9 @@ class App : Application() {
     val rex: StateFlow<Rex?> = _rex
     /** True while the alerts service runs. What the person asked for is [Settings.alerts]. */
     val watching = MutableStateFlow(false)
+    private val _network = MutableStateFlow(Network(internet = true, vpn = true))
+    /** What the phone is on, to say why the server can't be reached. */
+    val network: StateFlow<Network> = _network
     /** The place a tapped notification asks for, such as a pane or the ports. */
     val goTo = MutableStateFlow<String?>(null)
     /** What another app shared, until the person picks an agent for it. */
@@ -80,13 +92,22 @@ class App : Application() {
         main.launch { uploads.all.collect { all -> val on = all.any { it.problem == null && !it.held }; if (on != uploading) { uploading = on; update() } } }
         connectTo(settings.server)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) { visible = true; update(); resumeAlerts() }
+            override fun onStart(owner: LifecycleOwner) { visible = true; update(); _rex.value?.connection?.check(); resumeAlerts() }
             override fun onStop(owner: LifecycleOwner) { visible = false; update() }
         })
-        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { _rex.value?.connection?.retryNow() }
+        val networks = getSystemService(ConnectivityManager::class.java)
+        _network.value = Network.of(networks.getNetworkCapabilities(networks.activeNetwork))
+        networks.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { networkChanged() }
+            override fun onCapabilitiesChanged(network: android.net.Network, to: NetworkCapabilities) {
+                val now = Network.of(to)
+                if (_network.value != now) { _network.value = now; networkChanged() }
+            }
+            override fun onLost(network: android.net.Network) { _network.value = Network.of(null); networkChanged() }
         })
     }
+
+    private fun networkChanged() { _rex.value?.connection?.run { retryNow(); check() } }
 
     fun connectTo(server: String) {
         settings.server = server

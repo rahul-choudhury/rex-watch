@@ -61,7 +61,7 @@ fun RexWatch(app: App) {
                     when {
                         at == "new" -> NewSessionScreen(app, live, onBack = { go("home") }) { go("pane ${it.sessionId} ${it.id}") }
                         at == "settings" -> SettingsScreen(app, first = false) { go("home") }
-                        at == "ports" -> PortsScreen(live) { go("home") }
+                        at == "ports" -> PortsScreen(app, live) { go("home") }
                         at == "share" -> ShareScreen(app, live, onBack = { app.shared.value = null; go("home") }) { go("pane ${it.sessionId} ${it.id}") }
                         at.startsWith("pane ") -> {
                             val (_, session, pane) = at.split(' ')

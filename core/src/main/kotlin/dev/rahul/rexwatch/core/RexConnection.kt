@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -81,6 +82,7 @@ class RexConnection(
                     socket = ws
                     onReady()
                     _state.value = LinkState.Online
+                    wake.tryReceive()
                     backoff = MIN_BACKOFF_MS
                     closed.await()
                 } catch (e: CancellationException) {
@@ -89,20 +91,35 @@ class RexConnection(
                 } catch (e: IOException) {
                     e.message ?: "connection failed"
                 }
+                // Stopped as the socket closed: a new loop may already own what follows.
+                if (!isActive) { ws.cancel(); return@launch }
                 socket = null
                 ws.cancel()
                 failPending(reason)
                 _state.value = LinkState.Offline(reason)
-                withTimeoutOrNull(backoff) { wake.receive() }
-                backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
+                // A network that just came may need a moment more, so being woken starts the waits short again.
+                val woken = withTimeoutOrNull(backoff) { wake.receive() } != null
+                backoff = if (woken) MIN_BACKOFF_MS else (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
             }
         }
     }
 
     private fun isTimeout(e: CancellationException) = e is kotlinx.coroutines.TimeoutCancellationException
 
-    /** Retry now rather than after the backoff, such as when the app returns or a network appears. */
-    fun retryNow() { if (_state.value is LinkState.Offline) wake.trySend(Unit) }
+    /**
+     * Retry now rather than after the backoff, such as when the app returns or a network appears.
+     * During an attempt it counts for after it, since that one may be waiting on the network that went.
+     */
+    fun retryNow() { if (_state.value !is LinkState.Online) wake.trySend(Unit) }
+
+    /** After the network changes: an open connection may be dead without either side knowing, so ask it something. */
+    fun check() {
+        val ws = socket ?: return
+        scope.launch {
+            val alive = try { withTimeoutOrNull(CHECK_TIMEOUT_MS) { call("client.list") } != null } catch (_: RexException) { true } catch (_: IOException) { false }
+            if (!alive) ws.cancel()
+        }
+    }
 
     fun stop() {
         loop?.cancel(); loop = null
@@ -167,7 +184,7 @@ class RexConnection(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                finish(if (response?.code == 403) "Rex refused this device" else t.message ?: "connection failed")
+                finish(if (response?.code == 403) REFUSED else t.message ?: "connection failed")
 
             private fun finish(reason: String) {
                 opened.completeExceptionally(IOException(reason)); closed.complete(reason)
@@ -184,6 +201,9 @@ class RexConnection(
 
     companion object {
         const val API_REVISION = 31
+        /** The reason given when the server answers but turns this device away. */
+        const val REFUSED = "Rex refused this device"
+        private const val CHECK_TIMEOUT_MS = 5_000L
         private const val MIN_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 30_000L
         private const val CONNECT_TIMEOUT_MS = 15_000L

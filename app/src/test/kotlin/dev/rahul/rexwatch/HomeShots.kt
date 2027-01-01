@@ -9,6 +9,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import dev.rahul.rexwatch.core.LinkState
 import dev.rahul.rexwatch.core.ScreenParser
 import dev.rahul.rexwatch.ui.HomeContent
+import dev.rahul.rexwatch.ui.Path
 import dev.rahul.rexwatch.ui.TerminalContent
 import dev.rahul.rexwatch.ui.NewTabSheet
 import dev.rahul.rexwatch.ui.PortsContent
@@ -48,7 +49,22 @@ class HomeShots {
 
     @Test fun light() = shot("home-light") { HomeContent("dev-box-rex", LinkState.Online, Sample.sessions, now = Sample.now) }
     @Test fun dark() = shot("home-dark", dark = true) { HomeContent("dev-box-rex", LinkState.Online, Sample.sessions, now = Sample.now) }
-    @Test fun offline() = shot("home-offline") { HomeContent("dev-box-rex", LinkState.Offline("timed out after 10 s"), Sample.sessions.drop(2), now = Sample.now) }
+    private fun away(name: String, dark: Boolean = false, internet: Boolean = true, vpn: Boolean = true) {
+        // Installed, so that the button to open it shows.
+        val pm = org.robolectric.Shadows.shadowOf(androidx.test.core.app.ApplicationProvider.getApplicationContext<App>().packageManager)
+        val main = android.content.ComponentName("com.tailscale.ipn", "com.tailscale.ipn.MainActivity")
+        pm.addActivityIfNotPresent(main)
+        pm.addIntentFilterForActivity(main, android.content.IntentFilter(android.content.Intent.ACTION_MAIN).apply { addCategory(android.content.Intent.CATEGORY_LAUNCHER) })
+        shot(name, dark) { HomeContent("dev-box-rex", LinkState.Offline("timed out after 10 s"), Sample.sessions, now = Sample.now, path = Path(Network(internet, vpn))) }
+    }
+    @Test fun noTailscale() = away("away-tailscale-light", vpn = false)
+    @Test fun noTailscaleDark() = away("away-tailscale-dark", dark = true, vpn = false)
+    @Test fun noInternet() = away("away-internet-light", internet = false, vpn = false)
+    @Test fun noAnswer() = away("away-server-light")
+    @Test fun noAnswerDark() = away("away-server-dark", dark = true)
+    @Test @Config(qualifiers = "w640dp-h320dp-xxhdpi") fun noTailscaleSideways() = away("away-sideways", vpn = false)
+    @Test @Config(fontScale = 1.6f) fun noTailscaleLargeText() = away("away-large-text", vpn = false)
+    @Test fun portsAway() = shot("away-ports-dark", dark = true) { PortsContent("dev-box-rex", LinkState.Offline("timed out"), mine, others, listening, path = Path(Network(internet = true, vpn = false))) }
     @Test fun empty() = shot("home-empty") { HomeContent("dev-box-rex", LinkState.Online, emptyList(), now = Sample.now) }
 
     private val claude = Sample.sessions.first()

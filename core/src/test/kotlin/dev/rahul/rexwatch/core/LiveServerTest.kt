@@ -66,6 +66,52 @@ class LiveServerTest {
         rex.delete(first.sessionId)
     }
 
+    /** As when the phone leaves the app and returns at once, over and over: the last start wins. */
+    @Test fun stoppingAndStartingQuicklyEndsOnline() = live { rex ->
+        repeat(20) { rex.stop(); delay(it * 3L); rex.start(); delay(it * 5L) }
+        withTimeout(10.seconds) { rex.link.first { it is LinkState.Online } }
+        delay(500)
+        assertEquals(LinkState.Online, rex.link.value)
+    }
+
+    /** A network going away can leave a connection that looks open. Here a relay goes silent, then is replaced. */
+    @Test fun aDeadConnectionIsFoundAndReplaced() {
+        assumeTrue(url.startsWith("http://127.0.0.1:"))
+        val relay = Relay(url.substringAfterLast(':').trimEnd('/').toInt())
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val rex = Rex(RexConnection("http://127.0.0.1:${relay.port}", scope), scope)
+            try {
+                rex.start()
+                withTimeout(10.seconds) { rex.link.first { it is LinkState.Online } }
+                rex.connection.check(); delay(1_000)
+                assertEquals(LinkState.Online, rex.link.value, "a working connection was dropped")
+                relay.silent = true
+                rex.connection.check()
+                withTimeout(7.seconds) { rex.link.first { it is LinkState.Offline } }
+                relay.silent = false
+                rex.connection.retryNow()
+                withTimeout(20.seconds) { rex.link.first { it is LinkState.Online } }
+            } finally { rex.stop(); scope.cancel(); relay.close() }
+        }
+    }
+
+    /** Passes bytes on to the test server, or swallows them while [silent]. */
+    private class Relay(private val to: Int) {
+        private val server = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        val port get() = server.localPort
+        @Volatile var silent = false
+        init {
+            daemon { while (true) { val a = server.accept(); val b = java.net.Socket("127.0.0.1", to); daemon { pipe(a, b) }; daemon { pipe(b, a) } } }
+        }
+        private fun daemon(block: () -> Unit) { Thread { try { block() } catch (_: java.io.IOException) {} }.apply { isDaemon = true }.start() }
+        private fun pipe(from: java.net.Socket, to: java.net.Socket) = from.use { to.use {
+            val buffer = ByteArray(8192)
+            while (true) { val n = from.getInputStream().read(buffer); if (n < 0) break; if (!silent) to.getOutputStream().write(buffer, 0, n) }
+        } }
+        fun close() = server.close()
+    }
+
     /** A server here that reads until the other side is done, then answers with what it got, reversed. */
     private fun reverser(): java.net.ServerSocket = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")).also { server ->
         Thread {

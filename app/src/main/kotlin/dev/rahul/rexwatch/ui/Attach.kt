@@ -138,7 +138,7 @@ fun ShareScreen(app: App, rex: Rex, onBack: () -> Unit, onSent: (Pane) -> Unit) 
     // Android dropped the app meanwhile, and what was shared with it.
     val gone = remember { app.shared.value == null }
     LaunchedEffect(gone) { if (gone) onBack() }
-    ShareContent(shared, sessions, link, serverName(rex.connection.baseUrl), onBack, onRetry = { rex.connection.retryNow() }) { pane ->
+    ShareContent(shared, sessions, link, serverName(rex.connection.baseUrl), onBack, path = rememberPath(app, rex), onRetry = { rex.connection.retryNow() }) { pane ->
         val s = app.shared.value ?: return@ShareContent
         app.shared.value = null
         app.uploads.start(pane.sessionId, pane.id, s.files)
@@ -148,9 +148,10 @@ fun ShareScreen(app: App, rex: Rex, onBack: () -> Unit, onSent: (Pane) -> Unit) 
 }
 
 @Composable
-fun ShareContent(shared: Shared?, sessions: List<Session>?, link: LinkState, server: String, onBack: () -> Unit = {}, onRetry: () -> Unit = {}, onPick: (Pane) -> Unit = {}) {
+fun ShareContent(shared: Shared?, sessions: List<Session>?, link: LinkState, server: String, onBack: () -> Unit = {}, path: Path = Path(), onRetry: () -> Unit = {}, onPick: (Pane) -> Unit = {}) {
     val c = MaterialTheme.colorScheme
     val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val view = rememberView(link, loaded = sessions != null, path)
     Scaffold(
         Modifier.nestedScroll(bar.nestedScrollConnection), containerColor = c.surfaceContainer,
         topBar = {
@@ -166,22 +167,21 @@ fun ShareContent(shared: Shared?, sessions: List<Session>?, link: LinkState, ser
             )
         },
     ) { pad ->
-        val offline = link as? LinkState.Offline
-        if (sessions == null && offline == null) { Box(Modifier.fillMaxSize().padding(pad), Alignment.Center) { LoadingIndicator() }; return@Scaffold }
-        // Agents before shells, the ones that want the person first, as on Home.
-        val rows = sessions.orEmpty().flatMap { s -> s.panes.map { s to it } }.sortedWith(compareBy({ it.second.agent == "Shell" }, { it.second.activity }))
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, pad.calculateTopPadding() + 8.dp, 16.dp, pad.calculateBottomPadding() + 16.dp)) {
-            if (offline != null) item(key = "offline") { Offline(server, offline.reason, onRetry, Modifier.padding(bottom = 16.dp)) }
-            else if (rows.isEmpty()) item(key = "empty") { Text("Nothing is running on $server. Start a session first, then share again.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant) }
-            itemsIndexed(rows, key = { _, r -> r.second.id }) { i, (s, p) ->
-                SegmentedListItem(
-                    onClick = { onPick(p) }, enabled = offline == null,
-                    shapes = ListItemDefaults.segmentedShapes(i, rows.size),
-                    modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
-                    colors = ListItemDefaults.segmentedColors(containerColor = c.surfaceBright, supportingContentColor = c.onSurfaceVariant),
-                    leadingContent = { StatusMark(p.activity) },
-                    supportingContent = { Text(headline(p), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                ) { Text(s.label, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        WhenConnected(view, server, link, path, onRetry, pad) {
+            // Agents before shells, the ones that want the person first, as on Home.
+            val rows = sessions.orEmpty().flatMap { s -> s.panes.map { s to it } }.sortedWith(compareBy({ it.second.agent == "Shell" }, { it.second.activity }))
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, pad.calculateTopPadding() + 8.dp, 16.dp, pad.calculateBottomPadding() + 16.dp)) {
+                if (rows.isEmpty()) item(key = "empty") { Text("Nothing is running on $server. Start a session first, then share again.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant) }
+                itemsIndexed(rows, key = { _, r -> r.second.id }) { i, (s, p) ->
+                    SegmentedListItem(
+                        onClick = { onPick(p) },
+                        shapes = ListItemDefaults.segmentedShapes(i, rows.size),
+                        modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+                        colors = ListItemDefaults.segmentedColors(containerColor = c.surfaceBright, supportingContentColor = c.onSurfaceVariant),
+                        leadingContent = { StatusMark(p.activity) },
+                        supportingContent = { Text(headline(p), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    ) { Text(s.label, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
             }
         }
     }

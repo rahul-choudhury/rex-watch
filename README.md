@@ -15,6 +15,8 @@ for a walk, and for stepping in when one of them needs you.
   the agent's prompt. Rex removes them when the terminal closes.
 - **Manage sessions.** Start a new one in any project with Claude, Codex, pi or a shell. Rename
   or delete sessions, and switch between the panes of a session.
+- **Clear when it can't connect.** If the phone is offline, Tailscale is off or the server isn't
+  answering, the app shows which, offers the fix, and reconnects by itself.
 - **Alerts on a walk.** An optional foreground service notifies you when an agent needs you, even
   with the screen off. Turn it on in Settings; it stays on
   through updates and restarts.

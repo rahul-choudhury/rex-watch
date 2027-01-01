@@ -30,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import dev.rahul.rexwatch.App
 import dev.rahul.rexwatch.R
 import dev.rahul.rexwatch.core.*
 import kotlinx.coroutines.delay
@@ -52,7 +53,7 @@ fun parseTarget(text: String): Pair<String, Int>? {
 }
 
 @Composable
-fun PortsScreen(rex: Rex, onBack: () -> Unit) {
+fun PortsScreen(app: App, rex: Rex, onBack: () -> Unit) {
     val link by rex.link.collectAsStateWithLifecycle()
     val sessions by rex.sessions.collectAsStateWithLifecycle()
     val local by rex.forwards.local.collectAsStateWithLifecycle()
@@ -107,7 +108,7 @@ fun PortsScreen(rex: Rex, onBack: () -> Unit) {
         PhoneForward(l, labels[l.sessionId] ?: known?.sessionLabel.orEmpty(), known?.connections ?: 0)
     }
     PortsContent(
-        server = server, link = link, mine = mine,
+        server = server, link = link, path = rememberPath(app, rex), onRetry = { rex.connection.retryNow() }, mine = mine,
         others = forwards?.filterNot { f -> f.mine || local.any { it.id == f.id } },
         listening = open?.filterNot { p -> local.any { it.sessionId == p.sessionId && it.port == p.port } },
         canAdd = !sessions.isNullOrEmpty(), busy = busy, snack = snack, onBack = onBack,
@@ -143,6 +144,8 @@ fun PortsContent(
     others: List<Forward>?,
     listening: List<OpenPort>?,
     canAdd: Boolean = true,
+    path: Path = Path(),
+    onRetry: () -> Unit = {},
     busy: Set<String> = emptySet(),
     snack: SnackbarHostState = remember { SnackbarHostState() },
     onBack: () -> Unit = {},
@@ -156,13 +159,14 @@ fun PortsContent(
     val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val list = rememberLazyListState()
     val online = link is LinkState.Online
+    val view = rememberView(link, loaded = others != null && listening != null, path)
     Scaffold(
         Modifier.nestedScroll(bar.nestedScrollConnection),
         containerColor = c.surfaceContainer,
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text("Ports") },
-                subtitle = { Text(if (online) "Forwarded from $server" else "Offline", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                subtitle = { Text(when { online -> "Forwarded from $server"; view == View.Disconnected -> "Not connected"; else -> "Connecting to $server…" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onBack, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_back), "Back") } },
                 scrollBehavior = bar,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surfaceContainer, scrolledContainerColor = c.surfaceContainer),
@@ -176,48 +180,50 @@ fun PortsContent(
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
-        if (others == null || listening == null) {
-            Box(Modifier.fillMaxSize().padding(pad), Alignment.Center) {
-                if (online) LoadingIndicator() else Text("Can't reach $server. Check that Tailscale is on.", Modifier.padding(32.dp), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant, textAlign = TextAlign.Center)
+        WhenConnected(view, server, link, path, onRetry, pad) {
+            if (others == null || listening == null) {
+                Box(Modifier.fillMaxSize().padding(pad), Alignment.Center) {
+                    LoadingIndicator()
+                }
+                return@WhenConnected
             }
-            return@Scaffold
-        }
-        LazyColumn(
-            Modifier.fillMaxSize(), list,
-            contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, pad.calculateBottomPadding() + 104.dp),
-        ) {
-            if (mine.isEmpty() && others.isEmpty() && listening.isEmpty()) item(key = "empty") { NothingYet(server, canAdd, Modifier.animateItem()) }
-            group("phone", "On this phone", mine, { it.local.id }) { p, shapes ->
-                PortRow(
-                    shapes, headline = "localhost:${p.local.localPort}",
-                    supporting = listOfNotNull("To ${Forwards.hostPort(p.local.host, p.local.port)} on $server", p.sessionLabel.ifBlank { null }, connections(p.connections)).joinToString(" · "),
-                    onClick = { onOpen(p.local) },
-                    trailing = { Stop(p.local.id in busy, "Stop forwarding localhost:${p.local.localPort}") { onStopMine(p) } },
-                    highlight = true,
-                )
-            }
-            group("listening", "Listening on $server", listening, { "${it.sessionId} ${it.port}" }) { p, shapes ->
-                val key = "${p.sessionId} ${p.port}"
-                PortRow(
-                    shapes, headline = "Port ${p.port}",
-                    supporting = "${p.program ?: "A program"} in ${p.sessionLabel}",
-                    onClick = { onForward(p) },
-                    trailing = { if (key in busy) LoadingIndicator(Modifier.size(40.dp)) else Text("Forward", style = MaterialTheme.typography.labelLarge, color = c.primary) },
-                )
-            }
-            group("others", "From other devices", others, { it.id }) { f, shapes ->
-                val owner = f.ownerName
-                PortRow(
-                    shapes,
-                    headline = when {
-                        !f.dial -> "Port ${f.target.substringAfterLast(':')} on $server"
-                        owner == null -> f.listen ?: f.target
-                        else -> "${f.listen ?: "A port"} on $owner"
-                    },
-                    supporting = if (owner == null) "Not in use: the device that made it has gone. To ${f.target} · ${f.sessionLabel}"
-                        else listOfNotNull(if (f.dial) "To ${f.target}" else "To ${f.listen ?: "a port"} on $owner", f.sessionLabel, connections(f.connections)).joinToString(" · "),
-                    trailing = { Stop(f.id in busy, "Stop this forward") { onStopOther(f) } },
-                )
+            LazyColumn(
+                Modifier.fillMaxSize(), list,
+                contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, pad.calculateBottomPadding() + 104.dp),
+            ) {
+                if (mine.isEmpty() && others.isEmpty() && listening.isEmpty()) item(key = "empty") { NothingYet(server, canAdd, Modifier.animateItem()) }
+                group("phone", "On this phone", mine, { it.local.id }) { p, shapes ->
+                    PortRow(
+                        shapes, headline = "localhost:${p.local.localPort}",
+                        supporting = listOfNotNull("To ${Forwards.hostPort(p.local.host, p.local.port)} on $server", p.sessionLabel.ifBlank { null }, connections(p.connections)).joinToString(" · "),
+                        onClick = { onOpen(p.local) },
+                        trailing = { Stop(p.local.id in busy, "Stop forwarding localhost:${p.local.localPort}") { onStopMine(p) } },
+                        highlight = true,
+                    )
+                }
+                group("listening", "Listening on $server", listening, { "${it.sessionId} ${it.port}" }) { p, shapes ->
+                    val key = "${p.sessionId} ${p.port}"
+                    PortRow(
+                        shapes, headline = "Port ${p.port}",
+                        supporting = "${p.program ?: "A program"} in ${p.sessionLabel}",
+                        onClick = { onForward(p) },
+                        trailing = { if (key in busy) LoadingIndicator(Modifier.size(40.dp)) else Text("Forward", style = MaterialTheme.typography.labelLarge, color = c.primary) },
+                    )
+                }
+                group("others", "From other devices", others, { it.id }) { f, shapes ->
+                    val owner = f.ownerName
+                    PortRow(
+                        shapes,
+                        headline = when {
+                            !f.dial -> "Port ${f.target.substringAfterLast(':')} on $server"
+                            owner == null -> f.listen ?: f.target
+                            else -> "${f.listen ?: "A port"} on $owner"
+                        },
+                        supporting = if (owner == null) "Not in use: the device that made it has gone. To ${f.target} · ${f.sessionLabel}"
+                            else listOfNotNull(if (f.dial) "To ${f.target}" else "To ${f.listen ?: "a port"} on $owner", f.sessionLabel, connections(f.connections)).joinToString(" · "),
+                        trailing = { Stop(f.id in busy, "Stop this forward") { onStopOther(f) } },
+                    )
+                }
             }
         }
     }

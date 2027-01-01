@@ -67,7 +67,7 @@ fun HomeScreen(app: App, rex: Rex, onNew: () -> Unit, onSettings: () -> Unit, on
     }
 
     HomeContent(
-        server = serverName(rex.connection.baseUrl), link = link, sessions = sessions, now = now, snack = snack,
+        server = serverName(rex.connection.baseUrl), link = link, sessions = sessions, now = now, snack = snack, path = rememberPath(app, rex),
         onRetry = { rex.connection.retryNow() }, onNew = onNew, onSettings = onSettings, onPorts = onPorts, onOpen = onOpen,
         onRename = { renaming = it },
         // Asking first only when something is still running in it; otherwise Undo is enough.
@@ -95,6 +95,7 @@ fun HomeContent(
     sessions: List<Session>?,
     now: Instant,
     snack: SnackbarHostState = remember { SnackbarHostState() },
+    path: Path = Path(),
     onRetry: () -> Unit = {},
     onNew: () -> Unit = {},
     onSettings: () -> Unit = {},
@@ -106,6 +107,7 @@ fun HomeContent(
     val bar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val list = rememberLazyListState()
     val online = link is LinkState.Online
+    val view = rememberView(link, loaded = sessions != null, path)
     Scaffold(
         Modifier.nestedScroll(bar.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -113,14 +115,14 @@ fun HomeContent(
             LargeFlexibleTopAppBar(
                 title = { Text("Sessions") },
                 subtitle = {
-                    Text(when (link) {
-                        LinkState.Online -> server
-                        LinkState.Connecting -> "Connecting to $server…"
-                        is LinkState.Offline -> "Offline"
+                    Text(when {
+                        online -> server
+                        view == View.Disconnected -> "Not connected"
+                        else -> "Connecting to $server…"
                     }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 actions = {
-                    IconButton(onPorts, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_ports), "Ports") }
+                    if (view != View.Disconnected) IconButton(onPorts, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_ports), "Ports") }
                     IconButton(onSettings, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
                 },
                 scrollBehavior = bar,
@@ -135,20 +137,16 @@ fun HomeContent(
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
-        if (sessions == null) {
-            Box(Modifier.fillMaxSize().padding(pad), Alignment.Center) {
-                if (link is LinkState.Offline) Offline(server, link.reason, onRetry, Modifier.padding(16.dp)) else LoadingIndicator()
+        WhenConnected(view, server, link, path, onRetry, pad) {
+            val all = sessions.orEmpty()
+            val groups = all.groupBy { groupOf(it.activity) }
+            LazyColumn(
+                Modifier.fillMaxSize(), list,
+                contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, pad.calculateBottomPadding() + 104.dp),
+            ) {
+                if (all.isEmpty()) item(key = "empty") { Empty(server, Modifier.animateItem()) }
+                Group.entries.forEach { g -> groups[g]?.let { section(g, it, now, onOpen, onRename, onDelete) } }
             }
-            return@Scaffold
-        }
-        val groups = sessions.groupBy { groupOf(it.activity) }
-        LazyColumn(
-            Modifier.fillMaxSize(), list,
-            contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, pad.calculateBottomPadding() + 104.dp),
-        ) {
-            if (link is LinkState.Offline) item(key = "offline") { Offline(server, link.reason, onRetry, Modifier.padding(top = 8.dp).animateItem()) }
-            if (sessions.isEmpty()) item(key = "empty") { Empty(server, Modifier.animateItem()) }
-            Group.entries.forEach { g -> groups[g]?.let { section(g, it, now, onOpen, onRename, onDelete) } }
         }
     }
 }
@@ -197,17 +195,6 @@ private fun SessionRow(s: Session, index: Int, count: Int, now: Instant, modifie
         GroupedMenu(menu, { menu = false }, listOf(MenuAction("Rename", R.drawable.ic_edit, onClick = onRename), MenuAction("Delete", R.drawable.ic_delete, onClick = onDelete)))
     }
 }
-
-@Composable
-internal fun Offline(server: String, reason: String, onRetry: () -> Unit, modifier: Modifier = Modifier) = SegmentedListItem(
-    onClick = onRetry,
-    shapes = ListItemDefaults.segmentedShapes(0, 1),
-    modifier = modifier,
-    colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-    leadingContent = { Icon(painterResource(R.drawable.ic_offline), null) },
-    trailingContent = { TextButton(onRetry, ButtonDefaults.shapes()) { Text("Retry") } },
-    supportingContent = { Text("Check that Tailscale is on. ${reason.replaceFirstChar { it.uppercase() }}", maxLines = 3, overflow = TextOverflow.Ellipsis) },
-) { Text("Can't reach $server") }
 
 @Composable
 private fun Empty(server: String, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth().padding(top = 48.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
