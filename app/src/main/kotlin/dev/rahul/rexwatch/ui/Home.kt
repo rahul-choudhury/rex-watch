@@ -126,7 +126,7 @@ fun HomeContent(
                     IconButton(onSettings, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
                 },
                 scrollBehavior = bar,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer),
+                colors = scrollingBarColors(),
             )
         },
         floatingActionButton = {

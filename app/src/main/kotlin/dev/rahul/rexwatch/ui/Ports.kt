@@ -169,7 +169,7 @@ fun PortsContent(
                 subtitle = { Text(when { online -> "Forwarded from $server"; view == View.Disconnected -> "Not connected"; else -> "Connecting to $server…" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onBack, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_back), "Back") } },
                 scrollBehavior = bar,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surfaceContainer, scrolledContainerColor = c.surfaceContainer),
+                colors = scrollingBarColors(),
             )
         },
         floatingActionButton = {

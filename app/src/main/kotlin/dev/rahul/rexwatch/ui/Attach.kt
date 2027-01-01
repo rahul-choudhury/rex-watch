@@ -163,7 +163,7 @@ fun ShareContent(shared: Shared?, sessions: List<Session>?, link: LinkState, ser
                 },
                 navigationIcon = { IconButton(onBack, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_back), "Back") } },
                 scrollBehavior = bar,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surfaceContainer, scrolledContainerColor = c.surfaceContainer),
+                colors = scrollingBarColors(),
             )
         },
     ) { pad ->

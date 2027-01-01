@@ -98,7 +98,7 @@ fun SettingsContent(
                 title = { Text(if (first) "Connect to Rex" else "Settings") },
                 navigationIcon = { if (!first) IconButton(onBack, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_back), "Back") } },
                 scrollBehavior = bar,
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surfaceContainer, scrolledContainerColor = c.surfaceContainer),
+                colors = scrollingBarColors(),
             )
         },
     ) { pad ->

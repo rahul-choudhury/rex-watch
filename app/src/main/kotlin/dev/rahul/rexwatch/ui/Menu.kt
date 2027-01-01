@@ -31,3 +31,9 @@ fun GroupedMenu(open: Boolean, onDismiss: () -> Unit, vararg groups: List<MenuAc
         }
     }
 }
+
+/** Names an icon button when it's held or hovered over, for an icon that may not say it all. */
+@Composable
+fun Tip(text: String, content: @Composable () -> Unit) = TooltipBox(
+    TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below), { PlainTooltip { Text(text) } }, rememberTooltipState(), content = content,
+)

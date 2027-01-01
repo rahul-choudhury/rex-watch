@@ -110,7 +110,7 @@ private val KEYS = listOf(
 )
 
 @Composable
-fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Unit, app: App? = null, onPane: (String) -> Unit) {
+fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Unit, app: App? = null, onChanges: () -> Unit = {}, onPane: (String) -> Unit) {
     val pane = remember(paneId) { LivePane(rex, sessionId, paneId) }
     val current by pane.screen.collectAsStateWithLifecycle()
     val elsewhere by pane.sizedElsewhere.collectAsStateWithLifecycle()
@@ -177,7 +177,7 @@ fun TerminalScreen(rex: Rex, sessionId: String, paneId: String, onBack: () -> Un
         onCancelUpload = { app?.uploads?.cancel(it) }, onRetryUpload = { app?.uploads?.retry(it) },
         onSend = { val text = draft; attempt { pane.submit(text); draft = "" } },
         onKey = { attempt { pane.press(it) } },
-        onFit = pane::fit, onWheel = pane::wheel, onHistory = pane::wantHistory, onBack = onBack, onPane = onPane, onRename = { renaming = true },
+        onFit = pane::fit, onWheel = pane::wheel, onHistory = pane::wantHistory, onBack = onBack, onChanges = onChanges, onPane = onPane, onRename = { renaming = true },
         onNewTab = { addingTab = true },
         onCloseTab = {
             val tab = session?.tabs?.firstOrNull { t -> t.panes.any { it.id == paneId } }
@@ -238,6 +238,7 @@ fun TerminalContent(
     /** Whether the person is scrolling back through a shell's history, which then has to be read in full. */
     onHistory: (Boolean) -> Unit = {},
     onBack: () -> Unit = {},
+    onChanges: () -> Unit = {},
     onPane: (String) -> Unit = {},
     onRename: () -> Unit = {},
     onNewTab: () -> Unit = {},
@@ -273,6 +274,7 @@ fun TerminalContent(
                 navigationIcon = { IconButton(onBack, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_back), "Back") } },
                 actions = {
                     if (here != null && here.activity != Activity.Idle) Box(Modifier.padding(end = 4.dp)) { StatusMark(here.activity, 28.dp) }
+                    Tip("Changes") { IconButton(onChanges, IconButtonDefaults.shapes(), enabled = live) { Icon(painterResource(R.drawable.ic_changes), "Changes") } }
                     Box {
                         IconButton({ menu = true }, IconButtonDefaults.shapes()) { Icon(painterResource(R.drawable.ic_more), "More options") }
                         GroupedMenu(

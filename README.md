@@ -13,6 +13,8 @@ for a walk, and for stepping in when one of them needs you.
 - **Send images and files.** Attach photos, a new camera shot or any file, or share to Rex Watch
   from another app. Files are copied to your server, up to 100 MB each, and their paths typed into
   the agent's prompt. Rex removes them when the terminal closes.
+- **See what changed.** Read an agent's work as a list of files and their lines: what isn't
+  committed, the last commit, or the whole branch. It needs `git` on the server.
 - **Manage sessions.** Start a new one in any project with Claude, Codex, pi or a shell. Rename
   or delete sessions, and switch between the panes of a session.
 - **Clear when it can't connect.** If the phone is offline, Tailscale is off or the server isn't
@@ -96,7 +98,8 @@ kill %1      # stop it when done: anyone on the machine can use that port
 `AgentScrollTest` checks the emulator against real agents, and `FilmTest` films the terminal
 scrolling. `UploadTest` hands real agents a picture and a file, and checks that a file sent at an
 approval prompt doesn't answer it. `SeenTest` checks that a result looked at stops being news, the
-same for every agent. Their headers say how to run them.
+same for every agent. `ChangesTest` reads changes from real repositories and beside real agents, and
+`ChangesFlowTest` walks the whole app through them. Their headers say how to run them.
 
 ## Licences
 

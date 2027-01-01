@@ -34,6 +34,9 @@ Not:
 - Dense or fiddly layouts: nothing that needs precise taps or close reading.
 - Cute or playful touches: no mascots, jokes, confetti or bouncy novelty.
 
+Check a new screen against Google's guidelines at m3.material.io (they need a real browser to read),
+not from memory.
+
 Use Material's own components the way Google's apps do. Reach for a stock component before drawing
 one. If a screen needs something Material lacks, make it look like Material made it.
 
@@ -43,7 +46,9 @@ one. If a screen needs something Material lacks, make it look like Material made
 - **Fallback** where the wallpaper gives none (and in screenshots): a calm blue-green scheme,
   `LightFallback` and `DarkFallback`, laid out on Material's tone steps. Primary `#316A6E` light,
   `#A0CFD3` dark; tertiary is a warm peach-brown.
-- Use colour **roles**, never raw colours, everywhere outside the terminal.
+- Use colour **roles**, never raw colours, everywhere outside the terminal. One exception: **added
+  lines are green** (`diffTints`), because Material has no role for it and a wallpaper's colours could
+  make "added" look like "removed". Removed is the error role. Both carry a + or − too.
 - Depth comes from tonal surface containers (`surfaceContainer` and its steps), not shadows.
 - **State colours:** needs you = tertiary; failed = error; working = primary; finished =
   primary container; idle = outline.
@@ -52,7 +57,7 @@ one. If a screen needs something Material lacks, make it look like Material made
 
 - **Google Sans Flex** (OFL, the face of Pixel's apps) for all text, through the Material 3
   type scale, including its Emphasized styles. One variable file, `res/font/google_sans_flex.ttf`.
-- **Google Sans Code** for the terminal only, because it shows real code laid out in cells.
+- **Google Sans Code** for the terminal and the lines of a diff only, because they show real code.
 - Both licences are in `licences/` and on the About screen. Keep them there if fonts change.
 - Use the type scale's roles (`titleMediumEmphasized`, `bodyMedium`, …), never ad hoc sizes.
 
@@ -64,6 +69,11 @@ one. If a screen needs something Material lacks, make it look like Material made
   rounded block with the standard gap between. At most three groups, never the older square menu.
 - **Buttons change shape while pressed:** every button passes its `shapes()` pair, keys included.
 - The floating button is `SmallExtendedFloatingActionButton`; Material is retiring the original.
+- **Bars fill once content scrolls under them** (`scrollingBarColors`): the page's colour at rest,
+  `surfaceContainerHighest` after. A name that may be long, such as a file's, gets a
+  `MediumFlexibleTopAppBar` and up to two lines.
+- **A toggle that is on** changes colour, shape and icon: the filled icon, or the bold one when it
+  has no filled form.
 - A row that does nothing when tapped is the static `SegmentedListItem`, so it shows no ripple.
 - Status badges use `MaterialShapes` polygons, so state never rests on colour alone (below).
 - The terminal sits in a 20 dp rounded panel with 8 dp side margins. The message field is fully
@@ -88,7 +98,8 @@ disagree: Codex goes idle at the first key or scroll, Claude and pi stay "done" 
 task. No screen decides this for itself. Reading a result on the desktop can't be seen from here.
 
 Material's `LoadingIndicator` is for waits of a few seconds, such as connecting. Agents work for
-minutes, so they get the ring.
+minutes, so they get the ring. Pulling to refresh shows it in its container
+(`PullToRefreshDefaults.LoadingIndicator`).
 
 ## Screens
 
@@ -116,6 +127,8 @@ show this in place of their content. Nothing loaded earlier stays up, because it
 
 **Terminal (`ui/Terminal.kt`).**
 - A plain top bar with the session name, and the state in words as its subtitle.
+- **Changes** is a button in the top bar, not in the menu: checking an agent's work is as common as
+  answering it. It leads to the screen below. The unsent message is still there on coming back.
 - Tabs (`PrimaryScrollableTabRow`) when a session has more than one pane.
 - **New tab** is in the overflow menu, above Copy text and Rename session, which are a group of their own. It opens a modal bottom
   sheet: "New tab", the folder underneath (the pane on show's), then a segmented list of Claude,
@@ -159,6 +172,26 @@ show this in place of their content. Nothing loaded earlier stays up, because it
   back, the phone doesn't fight: it shrinks the wider screen to fit its width on an exact grid,
   and shows "Sized for another screen" with **Fit to phone** above the terminal. Never take the
   size back unasked: the two would snatch it back and forth.
+
+**Changes (`ui/Changes.kt`).** What changed in the folder the terminal's program works in. For
+reading only: staging, committing and undoing are for the agent, or the desk.
+- A `LargeFlexibleTopAppBar` "Changes", with the repository and branch as subtitle, then a connected
+  toggle-button row: **Uncommitted** (new files too), **Last commit**, and **Branch** (everything
+  since leaving main, committed or not; on main itself, everything not pushed). It opens on
+  Uncommitted, or on Branch when all is committed, because agents differ in when they commit.
+- Then the totals and a segmented list of files: name, folder, and lines added and removed. What
+  happened is said in words ("New", "Deleted", "Renamed from Menu.kt"), never by colour alone.
+- **A file** has its name as the headline, and its counts and folder as subtitle. Its lines sit in a
+  rounded panel like the terminal's, whose corners flatten as the bar shrinks.
+- **A file's lines** keep their shape: long ones run off the side and the whole file scrolls across
+  as one, with the line numbers and the bands staying put. A toggle in the top bar wraps them
+  instead, under their own indent, and is remembered. Unwrapped is the default: code reads better
+  so. Unchanged stretches are one quiet band ("84 lines unchanged · fun look()").
+- It is read again on coming back to the app and on pulling down. It never changes under the
+  reader's eyes otherwise.
+- Very large diffs are cut, and say so. Every file is still listed with its true counts.
+- Git runs on the server in a block no window shows, on a copy of the repository's index, so
+  neither the desktop nor the repository is touched. Its result is deleted once read.
 
 **New session (`ui/NewSession.kt`).** A connected toggle-button row (Claude, Codex, pi, Shell),
 a search field, then a segmented list of projects. While a session starts, a wavy linear progress

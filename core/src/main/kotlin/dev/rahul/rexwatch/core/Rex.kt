@@ -52,11 +52,21 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope, priv
     /** Forwarded ports: this phone's, and everyone's to list and close. */
     val forwards = Forwards(this, scope)
 
-    /** How many uploads are under way in each session. */
-    internal val uploadsIn = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** How many things under way in each session need the phone attached to it. */
+    private val held = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    /** Whether the phone must stay attached to [sessionId]: its forwards and uploads need it to. */
-    internal fun holds(sessionId: String) = forwards.holds(sessionId) || uploadsIn.containsKey(sessionId)
+    /** Keeps the phone attached to [sessionId] during [block], even when its terminal is left. */
+    internal suspend fun <T> holding(sessionId: String, block: suspend () -> T): T {
+        held.merge(sessionId, 1, Int::plus)
+        try { return block() } finally { held.computeIfPresent(sessionId) { _, n -> if (n > 1) n - 1 else null } }
+    }
+
+    /** Whether the phone must stay attached to [sessionId]: its forwards, uploads and reading of changes need it to. */
+    internal fun holds(sessionId: String) = forwards.holds(sessionId) || held.containsKey(sessionId)
+
+    private val _closedBlocks = MutableSharedFlow<String>(replay = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Blocks that have closed, the latest kept for anyone who asks just after. */
+    internal val closedBlocks: SharedFlow<String> = _closedBlocks
 
     /** Connects, or connects again after [stop]. What was loaded stays on screen meanwhile. */
     fun start() {
@@ -120,7 +130,7 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope, priv
             "session_created" -> refresh(e.payload.obj("session")?.str("session_id") ?: return)
             "session_destroyed" -> { _sessions.update { all -> all?.filterNot { it.id == e.sessionId } }; e.sessionId?.let(forwards::stopSession) }
             // Another client may close one of this phone's forwards.
-            "block_closed" -> e.payload.str("block_id")?.let(forwards::stopHere)
+            "block_closed" -> e.payload.str("block_id")?.let { forwards.stopHere(it); _closedBlocks.tryEmit(it) }
             "session_moved" -> try { reorder() } catch (_: IOException) {}
             "session_view_changed", "session_label_changed" -> refresh(e.sessionId ?: return)
             "block_event" -> onPaneEvent(e)

@@ -24,6 +24,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import dev.rahul.rexwatch.ui.ChangesContent
 import dev.rahul.rexwatch.ui.ShareContent
 import org.junit.Rule
 import org.junit.Test
@@ -154,4 +155,51 @@ class HomeShots {
     @Test fun settings() = shot("settings-light") { SettingsContent("https://dev-box-rex.example.ts.net", listOf("~/code/work", "~/code/personal"), first = false, version = "0.1") }
     @Test fun settingsDark() = shot("settings-dark", dark = true) { SettingsContent("https://dev-box-rex.example.ts.net", listOf("~/code/work", "~/code/personal"), first = false, version = "0.1", watching = true) }
     @Test fun firstRun() = shot("first-run-dark", dark = true) { SettingsContent("", emptyList(), first = true, version = "0.1") }
+
+    private fun line(k: LineKind, n: Int, t: String) = DiffLine(k, n, t)
+    private val edited = FileChange("core/src/main/kotlin/dev/rahul/rexwatch/core/Seen.kt", null, ChangeKind.Edited, 4, 2, false, listOf(
+        Hunk(11, "", listOf(
+            line(LineKind.Same, 12, "class Seen(saved: Set<String> = emptySet()) {"),
+            line(LineKind.Removed, 13, "    private val results = saved.toMutableSet()"),
+            line(LineKind.Added, 13, "    private val results = ConcurrentHashMap.newKeySet<String>().apply { addAll(saved) }"),
+            line(LineKind.Same, 14, ""),
+        )),
+        Hunk(84, "fun look(pane: Pane): Pane {", listOf(
+            line(LineKind.Same, 99, "        val settled = pane.statuses.values.filter { it.settled }"),
+            line(LineKind.Removed, 100, "        if (settled.isEmpty()) return pane"),
+            line(LineKind.Added, 100, "        // Nothing new to remember."),
+            line(LineKind.Added, 101, "        if (settled.all { key(pane.id, it) in results }) return pane"),
+            line(LineKind.Added, 102, "        save(results)"),
+            line(LineKind.Same, 103, "        return pane.copy(statuses = applied)"),
+        )),
+    ), false)
+    private fun file(path: String, kind: ChangeKind, a: Int, r: Int, old: String? = null, binary: Boolean = false) = FileChange(path, old, kind, a, r, binary, emptyList(), false)
+    private val changes = Changes(Compare.Uncommitted, "/home/opc/code/personal/rex-android", "main", null, listOf(
+        edited, file("core/src/main/kotlin/dev/rahul/rexwatch/core/Changes.kt", ChangeKind.New, 284, 0),
+        file("app/src/main/kotlin/dev/rahul/rexwatch/ui/Menus.kt", ChangeKind.Renamed, 3, 1, "app/src/main/kotlin/dev/rahul/rexwatch/ui/Menu.kt"),
+        file("docs/old-notes.md", ChangeKind.Deleted, 0, 61), file("docs/shot.png", ChangeKind.Edited, 0, 0, binary = true), file("README.md", ChangeKind.Edited, 2, 0),
+    ))
+    @Test fun changes() = shot("changes-light") { ChangesContent(changes, Compare.Uncommitted) }
+    @Test fun changesDark() = shot("changes-dark", dark = true) { ChangesContent(changes.copy(compare = Compare.Branch, branch = "feature/seen", against = "main"), Compare.Branch) }
+    @Test @Config(fontScale = 1.6f) fun changesLargeText() = shot("changes-large-text") { ChangesContent(changes, Compare.Uncommitted) }
+    @Test fun changesNone() = shot("changes-none") { ChangesContent(changes.copy(files = emptyList()), Compare.Uncommitted) }
+    @Test fun changesFailed() = shot("changes-failed-dark", dark = true) { ChangesContent(null, null, problem = "Git took too long") }
+    @Test fun diff() = shot("diff-light") { ChangesContent(changes, Compare.Uncommitted, file = edited.path) }
+    @Test fun diffDark() = shot("diff-dark", dark = true) { ChangesContent(changes.copy(files = listOf(edited.copy(cut = true))), Compare.Uncommitted, file = edited.path) }
+    @Test fun diffWrapped() = shot("diff-wrapped") { ChangesContent(changes, Compare.Uncommitted, file = edited.path, wrap = true) }
+    /** The code moves sideways; the numbers and the bands between stay. */
+    @Test fun diffAcross() = menuShot("diff-across", dark = false, {
+        compose.onRoot().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(-40f, 0f)) }; up() }
+    }) { ChangesContent(changes, Compare.Uncommitted, file = edited.path) }
+
+    private val long = edited.copy(path = "app/src/test/kotlin/dev/rahul/rexwatch/ConnectionAndReconnectionWhileOfflineInstrumentedTest.kt",
+        hunks = listOf(Hunk(0, "", List(90) { line(if (it % 5 == 2) LineKind.Added else LineKind.Same, it + 1, "        val step$it = connection.call(\"session.view\", payload)") })))
+    @Test fun diffLongName() = shot("diff-long-name") { ChangesContent(changes.copy(files = listOf(long)), Compare.Uncommitted, file = long.path) }
+    @Test fun diffScrolled() = menuShot("diff-scrolled", dark = true, {
+        compose.onRoot().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, -60f)) }; up() }
+    }) { ChangesContent(changes.copy(files = listOf(long)), Compare.Uncommitted, file = long.path) }
+    @Test fun changesScrolled() = menuShot("changes-scrolled", dark = false, {
+        compose.onRoot().performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, -60f)) }; up() }
+    }) { ChangesContent(changes.copy(files = List(20) { edited.copy(path = "src/File$it.kt") }), Compare.Uncommitted) }
+    @Test fun changesRefreshing() = shot("changes-refreshing") { ChangesContent(changes, Compare.Uncommitted, refreshing = true) }
 }

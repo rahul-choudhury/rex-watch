@@ -1,13 +1,16 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalTextApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalTextApi::class)
 
 package dev.rahul.rexwatch.ui
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -15,6 +18,8 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
@@ -32,7 +37,7 @@ private fun sans(weight: Int) = Font(
 
 val GoogleSans = FontFamily((300..800 step 100).map(::sans) + listOf(sans(450), sans(550)))
 
-/** For the terminal only: it shows real code, laid out in cells. */
+/** For the terminal and the lines of a diff only: they show real code. */
 val GoogleSansCode = FontFamily(
     listOf(400, 500, 700).map { w -> Font(R.font.google_sans_code, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w))) },
 )
@@ -92,3 +97,25 @@ fun RexTheme(dark: Boolean = isSystemInDarkTheme(), dynamic: Boolean = true, con
     }
     MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), typography = Type, content = content)
 }
+
+/** The grounds and inks of changed lines. */
+class DiffTints(val added: Color, val addedInk: Color, val removed: Color, val removedInk: Color)
+
+/**
+ * Green for added, since a wallpaper's own colours could make it look like anything, even removed.
+ * Material has no role for it. Removed is the error role, softened to sit behind code.
+ */
+@Composable
+fun diffTints(): DiffTints {
+    val c = MaterialTheme.colorScheme
+    val dark = c.surface.luminance() < 0.5f
+    val green = if (dark) Color(0xFF8FD89B) else Color(0xFF1B6B32)
+    return DiffTints(
+        green.copy(alpha = if (dark) 0.18f else 0.16f).compositeOver(c.surfaceBright), green,
+        c.error.copy(alpha = if (dark) 0.20f else 0.12f).compositeOver(c.surfaceBright), c.error,
+    )
+}
+
+/** A bar over a page that scrolls: the page's own colour at rest, and a stronger one once content goes under it. */
+@Composable
+fun scrollingBarColors() = MaterialTheme.colorScheme.let { TopAppBarDefaults.topAppBarColors(containerColor = it.surfaceContainer, scrolledContainerColor = it.surfaceContainerHighest) }

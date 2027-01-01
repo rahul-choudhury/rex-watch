@@ -34,8 +34,7 @@ data class Outgoing(val name: String, val file: File)
 suspend fun Rex.upload(sessionId: String, paneId: String, files: List<Outgoing>, onSent: (Long) -> Unit = {}) {
     val batch = UUID.randomUUID().toString()
     // The server takes files only from a client attached to the session, so leaving the terminal mustn't detach.
-    uploadsIn.merge(sessionId, 1, Int::plus)
-    try {
+    holding(sessionId) {
         connection.call("session.attach", buildJsonObject { put("session_id", sessionId) })
         var before = 0L
         files.forEachIndexed { i, f ->
@@ -47,7 +46,7 @@ suspend fun Rex.upload(sessionId: String, paneId: String, files: List<Outgoing>,
             send(ticket, f.file) { onSent(before + it) }
             before += size
         }
-    } finally { uploadsIn.computeIfPresent(sessionId) { _, n -> if (n > 1) n - 1 else null } }
+    }
 }
 
 /** One file's bytes over its own data connection. An empty message ends our side; the server closes with 1000 once it has the file. */

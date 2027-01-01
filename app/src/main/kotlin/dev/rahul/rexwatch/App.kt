@@ -33,6 +33,10 @@ class Settings(context: Context) {
     var agent: String
         get() = prefs.getString("agent", "claude").orEmpty()
         set(v) = prefs.edit().putString("agent", v).apply()
+    /** Whether long lines of a diff wrap, rather than scroll sideways. */
+    var wrapDiff: Boolean
+        get() = prefs.getBoolean("wrapDiff", false)
+        set(v) = prefs.edit().putBoolean("wrapDiff", v).apply()
     /** The results already looked at, so that they stay so after the app restarts. */
     var seen: Set<String>
         get() = prefs.getStringSet("seen", null).orEmpty().toSet()
