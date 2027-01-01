@@ -81,6 +81,12 @@ one. If a screen needs something Material lacks, make it look like Material made
 | Finished | Circle in primary container, tick icon |
 | Idle | Small outline dot |
 
+**Finished means finished and not yet looked at.** Opening the session's terminal on the phone and
+leaving it turns a finished or failed run into idle, so it moves to Quiet, until the next result.
+It is one rule for every agent, applied where statuses arrive (`Seen` in `core/`), because agents
+disagree: Codex goes idle at the first key or scroll, Claude and pi stay "done" until their next
+task. No screen decides this for itself. Reading a result on the desktop can't be seen from here.
+
 Material's `LoadingIndicator` is for waits of a few seconds, such as connecting. Agents work for
 minutes, so they get the ring.
 

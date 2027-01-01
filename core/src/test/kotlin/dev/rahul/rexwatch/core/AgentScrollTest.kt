@@ -56,7 +56,8 @@ class AgentScrollTest {
                             failures += "$label after $step: row $i is '${mine.getOrNull(i)}', the server has '${theirs.getOrNull(i)}'"
                         }
                     }
-                    suspend fun top() = live.screen.value.let { s -> s.lines.indices.map { s.lineText(it).trim() }.firstOrNull { it.isNotEmpty() } }
+                    // Under the first row, where Codex and Claude pin the prompt being read.
+                    suspend fun top() = live.screen.value.let { s -> s.lines.indices.map { s.lineText(it).trim() }.filter { it.isNotEmpty() }.drop(1).take(5) }
 
                     val start = top()
                     live.wheel(-8); same("8 back")

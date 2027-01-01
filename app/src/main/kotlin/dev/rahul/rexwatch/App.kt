@@ -11,6 +11,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dev.rahul.rexwatch.core.Rex
 import dev.rahul.rexwatch.core.RexConnection
+import dev.rahul.rexwatch.core.Seen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,6 +33,10 @@ class Settings(context: Context) {
     var agent: String
         get() = prefs.getString("agent", "claude").orEmpty()
         set(v) = prefs.edit().putString("agent", v).apply()
+    /** The results already looked at, so that they stay so after the app restarts. */
+    var seen: Set<String>
+        get() = prefs.getStringSet("seen", null).orEmpty().toSet()
+        set(v) = prefs.edit().putStringSet("seen", v).apply()
     /** Whether the person wants alerts. The service can end without them: an update or a restart ends it. */
     var alerts: Boolean
         get() = prefs.getBoolean("alerts", false)
@@ -92,7 +97,7 @@ class App : Application() {
         if (server.isBlank()) return
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { rexScope = it }
         // Other devices list this phone by its model, as in "Pixel 9", rather than by an ID.
-        val rex = Rex(RexConnection(server, scope, label = android.os.Build.MODEL), scope)
+        val rex = Rex(RexConnection(server, scope, label = android.os.Build.MODEL), scope, Seen(settings.seen) { settings.seen = it })
         _rex.value = rex
         forwardsJob = main.launch {
             rex.forwards.local.collect { all ->

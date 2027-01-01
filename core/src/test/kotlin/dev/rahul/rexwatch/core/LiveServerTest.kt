@@ -250,7 +250,7 @@ class LiveServerTest {
 
     @Test fun agentStatusAndAlerts() = live { rex ->
         // Stands in for an agent: works, then waits for permission, then quits to a shell.
-        val alert = async(start = CoroutineStart.UNDISPATCHED) { rex.alerts.first() }
+        val alert = async(start = CoroutineStart.UNDISPATCHED) { rex.alerts.first { it.sessionLabel == "agent" } }
         val pane = rex.create("agent", Launch("/tmp", "sleep 1; printf '\\033]7501;state=working:app=fake\\033\\\\'; sleep 1; printf '\\033]7501;state=blocked:app=fake:kind=permission\\033\\\\'; sleep 4"))
         rex.until { l -> l.flatMap { it.panes }.any { it.id == pane.id && it.activity == Activity.Working } }
         val a = withTimeout(8.seconds) { alert.await() }

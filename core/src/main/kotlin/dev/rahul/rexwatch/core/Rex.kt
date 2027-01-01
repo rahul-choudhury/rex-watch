@@ -34,7 +34,7 @@ data class Launch(val directory: String?, val command: String = "")
 data class OwnerChange(val paneId: String, val owner: String?)
 
 /** Every session on one server, kept current from its events, and what can be done to them. */
-class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
+class Rex(val connection: RexConnection, private val scope: CoroutineScope, private val seen: Seen = Seen()) {
     private val _sessions = MutableStateFlow<List<Session>?>(null)
     /** Null until the first answer from the server. */
     val sessions: StateFlow<List<Session>?> = _sessions
@@ -71,7 +71,8 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
         forwards.reclaim()
         val loaded = coroutineScope { listed.map { s -> async { readSession(s.str("session_id")!!) } }.awaitAll() }.filterNotNull()
         val before = _sessions.value
-        _sessions.value = loaded
+        _sessions.value = loaded.map(seen::applyTo)
+        seen.prune(loaded)
         // What changed while the connection was down is news too.
         if (before != null) {
             val known = before.flatMap { it.panes }.associateBy { it.id }
@@ -128,9 +129,10 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
     }
 
     private suspend fun refresh(id: String) {
-        val fresh = try { readSession(id) } catch (_: IOException) { return } ?: return
+        val read = try { readSession(id) } catch (_: IOException) { return } ?: return
         _sessions.update { all ->
             val list = all.orEmpty()
+            val fresh = seen.applyTo(read)
             if (list.any { it.id == id }) list.map { if (it.id == id) fresh else it } else list + fresh
         }
     }
@@ -145,9 +147,10 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
         val body = e.payload.obj("payload") ?: JsonObject(emptyMap())
         when (e.payload.str("name")?.substringAfterLast('.')) {
             "program_status_changed" -> {
-                val status = parseStatus(body.obj("record") ?: return, body.str("id").orEmpty())
+                val new = parseStatus(body.obj("record") ?: return, body.str("id").orEmpty())
                 val session = _sessions.value?.firstOrNull { it.id == e.sessionId } ?: return
-                val old = session.panes.firstOrNull { it.id == paneId }?.statuses?.get(status.id)
+                val old = session.panes.firstOrNull { it.id == paneId }?.statuses?.get(new.id)
+                val status = seen.arrived(paneId, old, new)
                 updatePane(paneId) { it.copy(statuses = it.statuses + (status.id to status)) }
                 announce(session, paneId, old, status)
             }
@@ -164,10 +167,13 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope) {
 
     private fun announce(session: Session, paneId: String, old: ProgramStatus?, new: ProgramStatus) {
         // Only top-level records: a subtask finishing is not the job finishing.
-        if ('/' in new.id || new.activity > Activity.Finished) return
-        if (old?.activity == new.activity && old.waitingFor == new.waitingFor) return
+        if ('/' in new.id || new.reported > Activity.Finished) return
+        if (old?.reported == new.reported && old.waitingFor == new.waitingFor) return
         _alerts.tryEmit(Alert(session.id, session.label, paneId, new))
     }
+
+    /** The person has looked at this pane: what had finished or failed in it is no longer news. */
+    internal fun looked(paneId: String) = updatePane(paneId, seen::look)
 
     private fun updatePane(id: String, change: (Pane) -> Pane) = _sessions.update { all ->
         all?.map { s ->

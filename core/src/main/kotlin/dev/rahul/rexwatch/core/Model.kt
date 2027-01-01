@@ -7,7 +7,8 @@ enum class Activity { Blocked, Failed, Finished, Working, Idle }
 
 data class ProgramStatus(
     val id: String,
-    val activity: Activity,
+    /** What the program says. Screens want [activity]. */
+    val reported: Activity,
     val app: String?,
     /** permission, question or auth, when a blocked program said. */
     val waitingFor: String?,
@@ -15,7 +16,14 @@ data class ProgramStatus(
     val message: String?,
     val progress: Int?,
     val updatedAt: String,
+    /** The person has looked at this result: see [Seen]. */
+    val seen: Boolean = false,
 ) {
+    /** The run is over, for better or worse. */
+    internal val settled: Boolean get() = reported == Activity.Finished || reported == Activity.Failed
+    /** What it means for the person: a result already looked at is idle. */
+    val activity: Activity get() = if (seen && settled) Activity.Idle else reported
+
     /**
      * An approval prompt that takes single letters as answers, as Codex's does: `y` anywhere in a
      * message approves the command, and a pasted path is thrown away. Claude keeps what is typed
@@ -51,7 +59,7 @@ data class Session(val id: String, val label: String, val tabs: List<Tab>) {
 
 internal fun parseStatus(o: JsonObject, id: String = o.str("id").orEmpty()) = ProgramStatus(
     id = id,
-    activity = when (o.str("state")) {
+    reported = when (o.str("state")) {
         "blocked" -> Activity.Blocked
         "error" -> Activity.Failed
         "done" -> Activity.Finished

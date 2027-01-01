@@ -137,6 +137,8 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
                 delay(500)
             }
         } finally {
+            // On leaving, not on opening: the result stays named above the terminal while it is read.
+            if (_screen.value !== Screen.Empty) rex.looked(paneId)
             // Give the pane back so the desktop returns to its own size.
             // Forwards and uploads in this session need the phone attached: give back only this terminal then.
             if (detachOnExit) withContext(NonCancellable) {

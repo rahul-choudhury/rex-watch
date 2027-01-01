@@ -93,7 +93,8 @@ kill %1      # stop it when done: anyone on the machine can use that port
 
 `AgentScrollTest` checks the emulator against real agents, and `FilmTest` films the terminal
 scrolling. `UploadTest` hands real agents a picture and a file, and checks that a file sent at an
-approval prompt doesn't answer it. Their headers say how to run them.
+approval prompt doesn't answer it. `SeenTest` checks that a result looked at stops being news, the
+same for every agent. Their headers say how to run them.
 
 ## Licences
 
