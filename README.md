@@ -16,7 +16,8 @@ for a walk, and for stepping in when one of them needs you.
 - **Manage sessions.** Start a new one in any project with Claude, Codex, pi or a shell. Rename
   or delete sessions, and switch between the panes of a session.
 - **Alerts on a walk.** An optional foreground service notifies you when an agent needs you, even
-  with the screen off. Turn it on from the home screen.
+  with the screen off. Turn it on in Settings; it stays on
+  through updates and restarts.
 
 ## How it works
 

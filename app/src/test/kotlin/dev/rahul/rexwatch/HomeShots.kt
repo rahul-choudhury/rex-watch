@@ -46,10 +46,10 @@ class HomeShots {
         compose.onRoot().captureRoboImage("build/shots/$name.png")
     }
 
-    @Test fun light() = shot("home-light") { HomeContent("dev-box-rex", LinkState.Online, Sample.sessions, watching = true, now = Sample.now) }
-    @Test fun dark() = shot("home-dark", dark = true) { HomeContent("dev-box-rex", LinkState.Online, Sample.sessions, watching = true, now = Sample.now) }
-    @Test fun offline() = shot("home-offline") { HomeContent("dev-box-rex", LinkState.Offline("timed out after 10 s"), Sample.sessions.drop(2), watching = false, now = Sample.now) }
-    @Test fun empty() = shot("home-empty") { HomeContent("dev-box-rex", LinkState.Online, emptyList(), watching = false, now = Sample.now) }
+    @Test fun light() = shot("home-light") { HomeContent("dev-box-rex", LinkState.Online, Sample.sessions, now = Sample.now) }
+    @Test fun dark() = shot("home-dark", dark = true) { HomeContent("dev-box-rex", LinkState.Online, Sample.sessions, now = Sample.now) }
+    @Test fun offline() = shot("home-offline") { HomeContent("dev-box-rex", LinkState.Offline("timed out after 10 s"), Sample.sessions.drop(2), now = Sample.now) }
+    @Test fun empty() = shot("home-empty") { HomeContent("dev-box-rex", LinkState.Online, emptyList(), now = Sample.now) }
 
     private val claude = Sample.sessions.first()
     @Test fun terminal() = shot("terminal-light") { TerminalContent(claude, claude.panes.first().id, SampleScreen.screen, LinkState.Online, closed = false, draft = "") }
@@ -94,7 +94,7 @@ class HomeShots {
     @Test fun terminalMenu() = terminalMenu("menu-light", dark = false)
     @Test fun terminalMenuDark() = terminalMenu("menu-dark", dark = true)
     @Test fun sessionMenu() = menuShot("menu-session", dark = false, { compose.onNodeWithText("dotfiles").performTouchInput { longClick() } }) {
-        HomeContent("dev-box-rex", LinkState.Online, Sample.sessions, watching = true, now = Sample.now)
+        HomeContent("dev-box-rex", LinkState.Online, Sample.sessions, now = Sample.now)
     }
     /** Keys squash towards a square while a finger is on them. */
     @Test fun pressedKey() = menuShot("key-pressed", dark = false, { compose.onNodeWithText("Ctrl C").performTouchInput { down(center) } }) {
@@ -136,5 +136,6 @@ class HomeShots {
     @Test fun newSession() = shot("new-light") { NewSessionContent("claude", "", projects, starting = null) }
     @Test fun newSessionFiltered() = shot("new-filter-dark", dark = true) { NewSessionContent("codex", "work", projects, starting = "/home/opc/code/work/api-server") }
     @Test fun settings() = shot("settings-light") { SettingsContent("https://dev-box-rex.example.ts.net", listOf("~/code/work", "~/code/personal"), first = false, version = "0.1") }
+    @Test fun settingsDark() = shot("settings-dark", dark = true) { SettingsContent("https://dev-box-rex.example.ts.net", listOf("~/code/work", "~/code/personal"), first = false, version = "0.1", watching = true) }
     @Test fun firstRun() = shot("first-run-dark", dark = true) { SettingsContent("", emptyList(), first = true, version = "0.1") }
 }

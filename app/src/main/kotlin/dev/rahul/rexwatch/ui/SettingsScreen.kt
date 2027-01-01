@@ -2,6 +2,14 @@
 
 package dev.rahul.rexwatch.ui
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -20,6 +28,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rahul.rexwatch.App
 import dev.rahul.rexwatch.R
 import dev.rahul.rexwatch.Settings
@@ -35,15 +45,33 @@ fun serverIsValid(raw: String): Boolean {
 fun SettingsScreen(app: App, first: Boolean, onDone: () -> Unit) {
     var server by remember { mutableStateOf(app.settings.server) }
     var roots by remember { mutableStateOf(app.settings.roots) }
+    val watching by app.watching.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val licence = remember { context.resources.openRawResource(R.raw.ofl).bufferedReader().use { it.readText() } }
     SettingsContent(
-        server = server, roots = roots, first = first, version = version, licence = licence,
+        server = server, roots = roots, first = first, version = version, licence = licence, watching = watching,
+        onWatch = rememberWatchToggle(app),
         onServer = { raw -> val url = Settings.normalise(raw); server = url; app.connectTo(url); if (first) onDone() },
         onRoots = { roots = it; app.settings.roots = it },
         onBack = onDone,
     )
+}
+
+/** Turning alerts on asks for notifications, then to be left running with the screen off. */
+@SuppressLint("BatteryLife") // Alerts must arrive with the screen off, which is the whole point of them.
+@Composable
+private fun rememberWatchToggle(app: App): (Boolean) -> Unit {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) return@rememberLauncherForActivityResult
+        app.setAlerts(true)
+        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!power.isIgnoringBatteryOptimizations(context.packageName)) {
+            context.startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()))
+        }
+    }
+    return { want -> if (want) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else app.setAlerts(false) }
 }
 
 @Composable
@@ -53,6 +81,8 @@ fun SettingsContent(
     first: Boolean,
     version: String,
     licence: String = "",
+    watching: Boolean = false,
+    onWatch: (Boolean) -> Unit = {},
     onServer: (String) -> Unit = {},
     onRoots: (List<String>) -> Unit = {},
     onBack: () -> Unit = {},
@@ -76,6 +106,8 @@ fun SettingsContent(
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Section("Server")
             Row(0, 1, R.drawable.ic_server, "Rex server", server.substringAfter("://")) { editing = "server" }
+            Section("Alerts")
+            WatchRow(watching, onWatch)
             Section("New sessions")
             Row(0, 1, R.drawable.ic_folder, "Project folders", roots.joinToString(", ").ifEmpty { "None yet" }) { editing = "roots" }
             Section("About")
@@ -129,6 +161,17 @@ private fun Row(index: Int, count: Int, icon: Int, title: String, detail: String
     if (onClick == null) SegmentedListItem(shapes = shapes, modifier = modifier, colors = colors, leadingContent = leading, supportingContent = supporting) { Text(title) }
     else SegmentedListItem(onClick = onClick, shapes = shapes, modifier = modifier, colors = colors, leadingContent = leading, supportingContent = supporting) { Text(title) }
 }
+
+@Composable
+private fun WatchRow(on: Boolean, flip: (Boolean) -> Unit) = SegmentedListItem(
+    onClick = { flip(!on) },
+    shapes = ListItemDefaults.segmentedShapes(0, 1),
+    modifier = Modifier.padding(bottom = ListItemDefaults.SegmentedGap),
+    colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceBright, supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+    leadingContent = { Icon(painterResource(R.drawable.ic_bell), null) },
+    trailingContent = { Switch(on, onCheckedChange = flip) },
+    supportingContent = { Text(if (on) "On, even with the screen off" else "Off") },
+) { Text("When an agent needs you") }
 
 @Composable
 private fun EditDialog(title: String, initial: String, label: String, help: String, valid: (String) -> Boolean, single: Boolean, uri: Boolean, onDismiss: () -> Unit, onSave: (String) -> Unit) {

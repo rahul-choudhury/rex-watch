@@ -87,8 +87,8 @@ minutes, so they get the ring.
 ## Screens
 
 **Home (`ui/Home.kt`).** A `LargeFlexibleTopAppBar` "Sessions", with the server and link state
-as subtitle, then Ports and Settings. Groups in order: Needs you, then the alerts switch, then Working,
-Finished, Quiet. Group headers are `titleSmallEmphasized` in primary. Each session row shows its
+as subtitle, then Ports and Settings. Only sessions live here: no
+settings or switches. Groups in order: Needs you, Working, Finished, Quiet. Group headers are `titleSmallEmphasized` in primary. Each session row shows its
 state mark, its name, one plain sentence about its lead agent ("Claude needs your approval"),
 what the agent said, and how long ago ("4 min"). An extended FAB "New session" sits bottom-right.
 Offline shows a row naming the server, with Retry, and suggests checking Tailscale.
@@ -168,8 +168,11 @@ While the phone forwards anything, a quiet ongoing notification ("Forwarding 1 p
 all) keeps the app running so the browser can reach it from the background (`ForwardService`).
 Other devices list the phone by its model, such as "Pixel 9".
 
-**Settings (`ui/SettingsScreen.kt`).** `LargeFlexibleTopAppBar`, then sections Server, New
-sessions and About, with edits in dialogs. First run is a single "Connect to Rex" screen.
+**Settings (`ui/SettingsScreen.kt`).** `LargeFlexibleTopAppBar`, then sections Server, Alerts,
+New sessions and About, with edits in dialogs. Alerts is one switch, "When an agent needs you". It
+stays as the person left it: an update, a phone restart or Android ending the service doesn't turn
+it off, and the app starts alerts again by itself (`ResumeAlerts`). Only the switch, or Stop on the
+ongoing notification, does. First run is a single "Connect to Rex" screen.
 
 ## Motion
 

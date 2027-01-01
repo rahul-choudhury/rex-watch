@@ -1,7 +1,9 @@
 package dev.rahul.rexwatch
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -30,6 +32,10 @@ class Settings(context: Context) {
     var agent: String
         get() = prefs.getString("agent", "claude").orEmpty()
         set(v) = prefs.edit().putString("agent", v).apply()
+    /** Whether the person wants alerts. The service can end without them: an update or a restart ends it. */
+    var alerts: Boolean
+        get() = prefs.getBoolean("alerts", false)
+        set(v) = prefs.edit().putBoolean("alerts", v).apply()
 
     companion object {
         /** `dev-box-rex.example.ts.net` is enough; plain HTTP has to be asked for. */
@@ -44,6 +50,7 @@ class App : Application() {
 
     private val _rex = MutableStateFlow<Rex?>(null)
     val rex: StateFlow<Rex?> = _rex
+    /** True while the alerts service runs. What the person asked for is [Settings.alerts]. */
     val watching = MutableStateFlow(false)
     /** The place a tapped notification asks for, such as a pane or the ports. */
     val goTo = MutableStateFlow<String?>(null)
@@ -68,7 +75,7 @@ class App : Application() {
         main.launch { uploads.all.collect { all -> val on = all.any { it.problem == null && !it.held }; if (on != uploading) { uploading = on; update() } } }
         connectTo(settings.server)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) { visible = true; update() }
+            override fun onStart(owner: LifecycleOwner) { visible = true; update(); resumeAlerts() }
             override fun onStop(owner: LifecycleOwner) { visible = false; update() }
         })
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -95,6 +102,20 @@ class App : Application() {
             }
         }
         update()
+    }
+
+    /** The person turning alerts on or off: remembered, so that only they can change it. */
+    fun setAlerts(on: Boolean) {
+        settings.alerts = on
+        if (on) WatchService.start(this) else WatchService.stop(this)
+    }
+
+    /** Starts the alerts service again if the person wants it and something else ended it. */
+    fun resumeAlerts() {
+        if (!settings.alerts || watching.value || settings.server.isBlank()) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        // Android can refuse a start from the background; opening the app tries again.
+        try { WatchService.start(this) } catch (_: IllegalStateException) {}
     }
 
     fun setWatching(on: Boolean) { watching.value = on; update() }

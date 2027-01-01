@@ -2,14 +2,6 @@
 
 package dev.rahul.rexwatch.ui
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.content.Context
-import android.content.Intent
-import android.os.PowerManager
-import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -26,7 +18,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -35,11 +26,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rahul.rexwatch.App
 import dev.rahul.rexwatch.R
-import dev.rahul.rexwatch.WatchService
 import dev.rahul.rexwatch.core.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,7 +52,6 @@ fun serverName(url: String) = url.substringAfter("://").substringBefore('/').sub
 fun HomeScreen(app: App, rex: Rex, onNew: () -> Unit, onSettings: () -> Unit, onPorts: () -> Unit = {}, onOpen: (Pane) -> Unit) {
     val sessions by rex.sessions.collectAsStateWithLifecycle()
     val link by rex.link.collectAsStateWithLifecycle()
-    val watching by app.watching.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var renaming by remember { mutableStateOf<Session?>(null) }
@@ -79,8 +67,7 @@ fun HomeScreen(app: App, rex: Rex, onNew: () -> Unit, onSettings: () -> Unit, on
     }
 
     HomeContent(
-        server = serverName(rex.connection.baseUrl), link = link, sessions = sessions, watching = watching, now = now, snack = snack,
-        onWatch = rememberWatchToggle(),
+        server = serverName(rex.connection.baseUrl), link = link, sessions = sessions, now = now, snack = snack,
         onRetry = { rex.connection.retryNow() }, onNew = onNew, onSettings = onSettings, onPorts = onPorts, onOpen = onOpen,
         onRename = { renaming = it },
         // Asking first only when something is still running in it; otherwise Undo is enough.
@@ -101,31 +88,13 @@ fun HomeScreen(app: App, rex: Rex, onNew: () -> Unit, onSettings: () -> Unit, on
     }
 }
 
-/** Turning alerts on asks for notifications, then to be left running with the screen off. */
-@SuppressLint("BatteryLife") // Alerts must arrive with the screen off, which is the whole point of them.
-@Composable
-private fun rememberWatchToggle(): (Boolean) -> Unit {
-    val context = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) return@rememberLauncherForActivityResult
-        WatchService.start(context)
-        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!power.isIgnoringBatteryOptimizations(context.packageName)) {
-            context.startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()))
-        }
-    }
-    return { want -> if (want) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else WatchService.stop(context) }
-}
-
 @Composable
 fun HomeContent(
     server: String,
     link: LinkState,
     sessions: List<Session>?,
-    watching: Boolean,
     now: Instant,
     snack: SnackbarHostState = remember { SnackbarHostState() },
-    onWatch: (Boolean) -> Unit = {},
     onRetry: () -> Unit = {},
     onNew: () -> Unit = {},
     onSettings: () -> Unit = {},
@@ -179,9 +148,7 @@ fun HomeContent(
         ) {
             if (link is LinkState.Offline) item(key = "offline") { Offline(server, link.reason, onRetry, Modifier.padding(top = 8.dp).animateItem()) }
             if (sessions.isEmpty()) item(key = "empty") { Empty(server, Modifier.animateItem()) }
-            groups[Group.NeedsYou]?.let { section(Group.NeedsYou, it, now, onOpen, onRename, onDelete) }
-            item(key = "watch") { WatchRow(watching, onWatch, Modifier.padding(top = 16.dp).animateItem()) }
-            listOf(Group.Working, Group.Finished, Group.Quiet).forEach { g -> groups[g]?.let { section(g, it, now, onOpen, onRename, onDelete) } }
+            Group.entries.forEach { g -> groups[g]?.let { section(g, it, now, onOpen, onRename, onDelete) } }
         }
     }
 }
@@ -230,17 +197,6 @@ private fun SessionRow(s: Session, index: Int, count: Int, now: Instant, modifie
         GroupedMenu(menu, { menu = false }, listOf(MenuAction("Rename", R.drawable.ic_edit, onClick = onRename), MenuAction("Delete", R.drawable.ic_delete, onClick = onDelete)))
     }
 }
-
-@Composable
-private fun WatchRow(on: Boolean, flip: (Boolean) -> Unit, modifier: Modifier = Modifier) = SegmentedListItem(
-    onClick = { flip(!on) },
-    shapes = ListItemDefaults.segmentedShapes(0, 1),
-    modifier = modifier,
-    colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceBright, supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-    leadingContent = { Icon(painterResource(R.drawable.ic_bell), null) },
-    trailingContent = { Switch(on, onCheckedChange = flip) },
-    supportingContent = { Text(if (on) "On, even with the screen off" else "Turn on before you head out") },
-) { Text("Alerts when an agent needs you") }
 
 @Composable
 internal fun Offline(server: String, reason: String, onRetry: () -> Unit, modifier: Modifier = Modifier) = SegmentedListItem(

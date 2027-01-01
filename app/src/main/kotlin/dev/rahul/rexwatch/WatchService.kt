@@ -37,7 +37,7 @@ class WatchService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == STOP) { app.settings.alerts = false; stopSelf(); return START_NOT_STICKY }
         notifications.createNotificationChannel(NotificationChannel(ONGOING, "Watching", NotificationManager.IMPORTANCE_LOW))
         notifications.createNotificationChannel(NotificationChannel(ALERTS, "Agents that need you", NotificationManager.IMPORTANCE_HIGH))
         ServiceCompat.startForeground(this, 1, ongoing("Connecting…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
