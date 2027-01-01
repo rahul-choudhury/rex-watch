@@ -326,7 +326,8 @@ class LivePane(private val rex: Rex, val sessionId: String, val paneId: String) 
             // The prompt may have opened since the screen last heard, so ask again right before typing.
             if (rex.lettersAnswer(sessionId, paneId)) throw IOException("Codex is asking for your approval. Answer that first.")
             type(if ('\n' in text && screen.value.bracketedPaste) "\u001b[200~$text\u001b[201~" else text)
-            delay(80)
+            // Codex takes a Return this soon after typing for part of a paste, and leaves the message unsent: 80 ms was too soon, 110 enough.
+            delay(300)
         }
         type("\r")
     }
