@@ -59,7 +59,8 @@ fi
 # --- Every test, the live ones too -----------------------------------------------------------
 say "Starting a throwaway Rex server on port $PORT"
 if (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null; then fail "port $PORT is already in use."; fi
-T=$(mktemp -d); : > "$T/init.lua"; mkdir -p "$T/work"
+# No dot in its name: Codex would split the setting below at it.
+T=$(mktemp -d /tmp/rexrelease-XXXXXX); : > "$T/init.lua"; mkdir -p "$T/work"
 env -u REX_SERVER -u REX_BLOCK rex server run --listen "unix://$T/s.sock" --extra-listen "http://127.0.0.1:$PORT" \
   --allow-anonymous --state-dir "$T/state" --config "$T/init.lua" --restore=false > "$T/server.log" 2>&1 &
 server=$!
