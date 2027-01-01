@@ -86,7 +86,7 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope, priv
         // What changed while the connection was down is news too.
         if (before != null) {
             val known = before.flatMap { it.panes }.associateBy { it.id }
-            for (s in loaded) for (p in s.panes) p.statuses.values.forEach { announce(s, p.id, known[p.id]?.statuses?.get(it.id), it) }
+            for (s in loaded) for (p in s.panes) p.statuses.values.forEach { announce(s, p.id, known[p.id]?.statuses?.get(it.id), it, away = true) }
         }
     }
 
@@ -175,10 +175,12 @@ class Rex(val connection: RexConnection, private val scope: CoroutineScope, priv
         }
     }
 
-    private fun announce(session: Session, paneId: String, old: ProgramStatus?, new: ProgramStatus) {
+    private fun announce(session: Session, paneId: String, old: ProgramStatus?, new: ProgramStatus, away: Boolean = false) {
         // Only top-level records: a subtask finishing is not the job finishing.
         if ('/' in new.id || new.reported > Activity.Finished) return
-        if (old?.reported == new.reported && old.waitingFor == new.waitingFor) return
+        // The same state again is no news while watching, when what came between was seen. After a drop it
+        // may be another question, or another task done, and only its time tells.
+        if (old?.reported == new.reported && old.waitingFor == new.waitingFor && (!away || old.moment == new.moment)) return
         _alerts.tryEmit(Alert(session.id, session.label, paneId, new))
     }
 

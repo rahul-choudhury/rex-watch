@@ -44,9 +44,9 @@ class Seen(known: Set<String> = emptySet(), private val save: (Set<String>) -> U
         if (after != before) save(after)
     }
 
-    /** A result is known by when it was reported. The server writes one moment in more than one time zone. */
-    private fun key(paneId: String, s: ProgramStatus): String {
-        val at = runCatching { OffsetDateTime.parse(s.updatedAt).toInstant().toString() }.getOrDefault(s.updatedAt)
-        return "$paneId ${s.id} $at"
-    }
+    /** A result is known by when it was reported. */
+    private fun key(paneId: String, s: ProgramStatus) = "$paneId ${s.id} ${s.moment}"
 }
+
+/** When it was reported, to compare: the server writes one moment in more than one time zone. */
+internal val ProgramStatus.moment: String get() = runCatching { OffsetDateTime.parse(updatedAt).toInstant().toString() }.getOrDefault(updatedAt)

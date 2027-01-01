@@ -228,7 +228,8 @@ stays as the person left it: an update, a phone restart or Android ending the se
 it off, and the app starts alerts again by itself (`ResumeAlerts`). Only the switch, or Stop on the
 ongoing notification, does. That notification gives the same reasons as "Not connected" when the
 server can't be reached: "Can't reach your agents", then "Tailscale is off", with Open Tailscale. It
-never says it is watching when it isn't, and waits out short drops and its own retries in silence. First run is a single "Connect to Rex" screen.
+never says it is watching when it isn't, and waits out short drops and its own retries in silence. After a drop,
+whatever came to need the person during it is alerted once, even when an agent is back in the state it was in. First run is a single "Connect to Rex" screen.
 
 ## Motion
 

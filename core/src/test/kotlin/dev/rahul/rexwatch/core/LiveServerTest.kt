@@ -7,6 +7,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.parallel.ResourceLock
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
 
@@ -304,6 +305,72 @@ class LiveServerTest {
         delay(5_000)
         assertTrue(rex.sessions.value!!.any { it.id == pane.sessionId }, "the pane survives the agent")
         rex.delete(pane.sessionId)
+    }
+
+    /** The connection drops, agents carry on, and it comes back: what needs the person by then is said once, and nothing else is. */
+    @Test fun whatHappenedWhileAwayIsNews() = live { rex ->
+        val go = java.nio.file.Files.createTempDirectory("away").resolve("go").toFile()
+        fun say(state: String) = "printf '\\033]7501;state=$state:app=fake\\033\\\\'"
+        val blocked = "blocked:kind=permission"
+        // Each agent's state before the drop, then what it does during it.
+        val agents = mapOf(
+            "asks" to (listOf("working") to listOf(blocked)), "ends" to (listOf("working") to listOf("done")),
+            "asks again" to (listOf(blocked) to listOf("working", blocked)), "ends again" to (listOf("done") to listOf("working", "done")),
+            "still asks" to (listOf(blocked) to emptyList()), "answered" to (listOf(blocked) to listOf("working")),
+        )
+        val made = agents.map { (name, does) ->
+            val script = (does.first.map(::say) + "while [ ! -e $go ]; do sleep 0.1; done" + does.second.flatMap { listOf(say(it), "sleep 0.3") } + "sleep 60").joinToString("; ")
+            rex.create("away $name", Launch("/tmp", script))
+        }
+        fun List<Session>.of(name: String) = first { it.label == "away $name" }.panes.first()
+        rex.until { l -> agents.all { (name, does) -> l.firstOrNull { it.label == "away $name" }?.panes?.first()?.status?.reported == if (does.first.single() == "working") Activity.Working else if (does.first.single() == "done") Activity.Finished else Activity.Blocked } }
+        delay(500) // the alerts for these states come just after them
+        val before = rex.sessions.value!!
+        val heard = java.util.Collections.synchronizedList(ArrayList<String>())
+        val ear = launch(start = CoroutineStart.UNDISPATCHED) { rex.alerts.collect { if (it.sessionLabel.startsWith("away ")) heard += it.sessionLabel.removePrefix("away ") } }
+        rex.stop(); delay(300); go.writeText(""); delay(2_500)
+        assertEquals(before, rex.sessions.value, "nothing is heard while away")
+        rex.start()
+        rex.until { l -> l.of("answered").activity == Activity.Working && l.of("asks").activity == Activity.Blocked }
+        delay(1_000)
+        for (name in agents.keys) println("AWAY $name: ${before.of(name).status?.updatedAt} -> ${rex.sessions.value!!.of(name).status?.updatedAt}")
+        assertEquals(listOf("asks", "asks again", "ends", "ends again"), heard.sorted())
+        // Another drop, with nothing new in it, is silent.
+        rex.stop(); delay(300); rex.start(); withTimeout(10.seconds) { rex.link.first { it is LinkState.Online } }; delay(1_000)
+        assertEquals(4, heard.size, "$heard")
+        ear.cancelAndJoin(); made.forEach { rex.delete(it.sessionId) }; go.parentFile.deleteRecursively()
+    }
+
+    /** Real agents: a drop while they rest says nothing, and a task each finishes during one is said once. Two short model calls each. See [UploadTest.agentsSeeWhatTheyAreSent]. */
+    @ResourceLock("agents")
+    @Test fun agentsWorkingWhileAway() {
+        val labels = System.getenv("REX_TEST_AGENT_SESSIONS").orEmpty().split(',').filter { it.isNotBlank() }
+        assumeTrue(url.startsWith("http://127.0.0.1:") && labels.isNotEmpty())
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val phone = Rex(RexConnection(url, scope), scope); val desk = Rex(RexConnection(url, scope), scope)
+            suspend fun Rex.all(what: String, test: (ProgramStatus?) -> Boolean) = try { withTimeout(90.seconds) { sessions.first { l -> labels.all { n -> test(l?.firstOrNull { it.label == n }?.panes?.first()?.status) } } }
+            } catch (_: TimeoutCancellationException) { fail("$what: ${sessions.value?.map { it.label to it.panes.first().status }}") }
+            suspend fun task() {
+                val was = desk.sessions.value!!.associate { it.label to it.panes.first().status?.updatedAt }
+                coroutineScope { for (n in labels) launch { val p = desk.sessions.value!!.first { it.label == n }.panes.first(); LivePane(desk, p.sessionId, p.id).submit("Reply with only the word ok.") } }
+                val done = withTimeoutOrNull(60.seconds) { desk.sessions.first { l -> labels.all { n -> l!!.first { it.label == n }.panes.first().status.let { it != null && it.reported == Activity.Finished && it.updatedAt != was[n] } } } }
+                if (done == null) fail("not done: " + labels.map { n -> desk.sessions.value!!.first { it.label == n }.panes.first().let { "$n was ${was[n]} now ${it.statuses}\n${desk.terminal(it.sessionId, it.id, "format", buildJsonObject { put("format", "text") }).str("content")?.trimEnd()}" } })
+            }
+            try {
+                phone.start(); desk.start(); phone.all("connecting") { true }; withTimeout(20.seconds) { desk.sessions.first { it != null } }
+                task(); phone.all("the first task") { it?.reported == Activity.Finished }
+                delay(3_000)
+                val heard = java.util.Collections.synchronizedList(ArrayList<String>())
+                val ear = scope.launch(start = CoroutineStart.UNDISPATCHED) { phone.alerts.collect { if (it.sessionLabel in labels) heard += it.sessionLabel } }
+                phone.stop(); delay(20_000); phone.start(); withTimeout(10.seconds) { phone.link.first { it is LinkState.Online } }; delay(1_500)
+                assertEquals(emptyList(), heard.toList(), "resting agents")
+                phone.stop(); delay(300); task(); delay(1_500)
+                phone.start(); withTimeout(10.seconds) { phone.link.first { it is LinkState.Online } }; delay(1_500)
+                assertEquals(labels.sorted(), heard.sorted(), "a task finished during the drop")
+                println("AGENTS AWAY $heard"); ear.cancelAndJoin()
+            } finally { phone.connection.stop(); desk.connection.stop(); scope.cancel() }
+        }
     }
 
     @Test fun projectFolders() = live { rex ->
