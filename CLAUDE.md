@@ -6,6 +6,7 @@ Android client for Rex (`app/` Compose UI, `core/` plain Kotlin). What it's for 
 - **Before any UI or UX change, read `DESIGN.md` and follow it.** Update it in the same change when a design choice changes.
 - Check screens by rendering them (`./gradlew :app:recordRoborazziDebug`, images in `app/build/shots/`) and looking at them, light and dark.
 - Prove agent-facing behaviour on a throwaway Rex test server with Claude, Codex and pi before shipping an APK (README, "Tests"). Stop the test server when done: anyone on the machine can use its port.
+- Send Rahul a test APK over Taildrop: build with `./gradlew :app:assembleRelease`, then `sudo tailscale file cp <apk> <phone>:`. It needs `sudo`, which is passwordless on dev-box; `tailscale status` lists the phone's name.
 - Releases go through `tools/release.sh` (README, "Releasing").
 - Rex's API is documented by the server itself at `/llms.txt`.
 

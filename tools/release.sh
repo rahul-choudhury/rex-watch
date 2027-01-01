@@ -74,7 +74,9 @@ for _ in $(seq 50); do r list >/dev/null 2>&1 && break; sleep 0.2; done
 r list >/dev/null 2>&1 || fail "the test server didn't start; see $T/server.log."
 
 say "Starting Claude, Codex and pi on it"
-for a in claude codex pi; do r new -c "$T/work" "${a}test" -- "$a" >/dev/null; done
+for a in claude pi; do r new -c "$T/work" "${a}test" -- "$a" >/dev/null; done
+# Codex asks about a new folder too, and would save the answer; trust it for this run alone.
+r new -c "$T/work" codextest -- codex -c "projects.\"$T/work\".trust_level=\"trusted\"" >/dev/null
 sleep 9
 # Claude asks whether to trust a new folder; the default answer quits, so pick the other one.
 if r capture -s claudetest --trim | grep -q 'Trust this folder'; then
