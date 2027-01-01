@@ -93,7 +93,7 @@ fun rememberView(link: LinkState, loaded: Boolean, path: Path): View {
     }
 }
 
-private const val GRACE_MS = 2_500L
+internal const val GRACE_MS = 2_500L
 
 /** Fades between a screen's content and the reasons it can't be shown. */
 @Composable
@@ -156,7 +156,7 @@ private fun Disconnected(server: String, link: LinkState, path: Path, onRetry: (
     }
 }
 
-private const val TAILSCALE = "com.tailscale.ipn"
+internal const val TAILSCALE = "com.tailscale.ipn"
 
 private fun Context.openInternetSettings() {
     try { startActivity(Intent(ACTION_INTERNET_CONNECTIVITY)) }

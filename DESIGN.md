@@ -226,7 +226,9 @@ Other devices list the phone by its model, such as "Pixel 9".
 New sessions and About, with edits in dialogs. Alerts is one switch, "When an agent needs you". It
 stays as the person left it: an update, a phone restart or Android ending the service doesn't turn
 it off, and the app starts alerts again by itself (`ResumeAlerts`). Only the switch, or Stop on the
-ongoing notification, does. First run is a single "Connect to Rex" screen.
+ongoing notification, does. That notification gives the same reasons as "Not connected" when the
+server can't be reached: "Can't reach your agents", then "Tailscale is off", with Open Tailscale. It
+never says it is watching when it isn't, and waits out short drops and its own retries in silence. First run is a single "Connect to Rex" screen.
 
 ## Motion
 
